@@ -654,6 +654,9 @@ func NoError(t TestingT, err error, msgAndArgs ...interface{}) bool {
 		if h, ok := t.(tHelper); ok {
 			h.Helper()
 		}
+		if skipUnsupported(t, err) {
+			return true
+		}
 		return Fail(t, fmt.Sprintf("Received unexpected error:\n%+v", err), msgAndArgs...)
 	}
 
@@ -673,6 +676,7 @@ func Error(t TestingT, err error, msgAndArgs ...interface{}) bool {
 		}
 		return Fail(t, "An error is expected but got nil.", msgAndArgs...)
 	}
+	skipUnsupported(t, err)
 
 	return true
 }

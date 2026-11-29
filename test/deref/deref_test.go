@@ -273,6 +273,7 @@ func TestDeref_func_args(t *testing.T) {
 }
 
 func TestDeref_struct_func_args(t *testing.T) {
+	assert.SkipNoReflectMethod(t)
 	n, _ := time.Parse(time.RFC3339, "2024-05-12T18:30:00+00:00")
 	duration := 30 * time.Minute
 	env := map[string]any{
@@ -306,6 +307,7 @@ func TestDeref_ignore_func_args(t *testing.T) {
 }
 
 func TestDeref_ignore_struct_func_args(t *testing.T) {
+	assert.SkipNoReflectMethod(t)
 	n := time.Now()
 	location, _ := time.LoadLocation("UTC")
 	env := map[string]any{

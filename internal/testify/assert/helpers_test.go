@@ -67,7 +67,7 @@ func TestObjectsAreEqualValues(t *testing.T) {
 		{10.5, 10, false},
 		// Known limitation inherited from upstream: with equal sizes the actual
 		// value is converted to the expected type, so 10.5 truncates to 10.
-		{10, 10.5, true},
+		{int64(10), 10.5, true},
 		// The smaller type is converted to the larger one, so overflow
 		// must not create false positives.
 		{int(270), uint8(14), false},

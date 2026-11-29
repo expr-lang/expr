@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"os"
 	"reflect"
 	"strings"
@@ -1377,7 +1378,7 @@ func TestExpr(t *testing.T) {
 		},
 		{
 			`bitushr(-100, 5)`,
-			576460752303423484,
+			int((math.MaxUint - 99) >> 5),
 		},
 		{
 			`"hello"[1:3]`,

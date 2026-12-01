@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"reflect"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -712,6 +713,15 @@ func TestExpr_readme_example(t *testing.T) {
 	require.Equal(t, "Hello, world!", output)
 }
 
+// int32PlusInt64Result is int on 64-bit and int64 on 32-bit, matching
+// signed arithmetic that includes an int64.
+func int32PlusInt64Result() any {
+	if strconv.IntSize == 32 {
+		return int64(0)
+	}
+	return 0
+}
+
 func TestExpr(t *testing.T) {
 	date := time.Date(2017, time.October, 23, 18, 30, 0, 0, time.UTC)
 	oneDay, _ := time.ParseDuration("24h")
@@ -813,7 +823,7 @@ func TestExpr(t *testing.T) {
 		},
 		{
 			`Int32 + Int64`,
-			0,
+			int32PlusInt64Result(),
 		},
 		{
 			`Float64 + 0`,

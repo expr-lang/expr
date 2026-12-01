@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -301,7 +302,13 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 		case OpModulo:
 			b := vm.pop()
 			a := vm.pop()
-			vm.push(runtime.Modulo(a, b))
+			// Modulo's exported result stays int. On 32-bit, int64 operands
+			// need a wider result, so that path is separate.
+			if strconv.IntSize == 32 {
+				vm.push(runtime.ModuloWide(a, b))
+			} else {
+				vm.push(runtime.Modulo(a, b))
+			}
 
 		case OpExponent:
 			b := vm.pop()

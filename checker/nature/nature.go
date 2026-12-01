@@ -3,6 +3,7 @@ package nature
 import (
 	"fmt"
 	"reflect"
+	"strconv"
 	"time"
 
 	"github.com/expr-lang/expr/builtin"
@@ -11,6 +12,7 @@ import (
 
 var (
 	intType       = reflect.TypeOf(0)
+	int64Type     = reflect.TypeOf(int64(0))
 	floatType     = reflect.TypeOf(float64(0))
 	arrayType     = reflect.TypeOf([]any{})
 	byteSliceType = reflect.TypeOf([]byte{})
@@ -484,7 +486,25 @@ func (n *Nature) PromoteNumericNature(c *Cache, rhs Nature) Nature {
 	if n.IsFloat || rhs.IsFloat {
 		return c.FromType(floatType)
 	}
-	return c.FromType(intType)
+	return c.FromType(integerArithType(n.Kind, rhs.Kind))
+}
+
+// integerArithType matches the runtime helpers. int64 arithmetic stays int64
+// only when int is 32 bits; otherwise the result is int, as on amd64 master.
+func integerArithType(a, b reflect.Kind) reflect.Type {
+	if strconv.IntSize == 32 && signedKind(a) && signedKind(b) && (a == reflect.Int64 || b == reflect.Int64) {
+		return int64Type
+	}
+	return intType
+}
+
+func signedKind(k reflect.Kind) bool {
+	switch k {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return true
+	default:
+		return false
+	}
 }
 
 func (n *Nature) IsTime() bool {

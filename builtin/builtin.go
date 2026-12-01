@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"reflect"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -992,6 +993,9 @@ var Builtins = []*Function{
 			}
 
 			size := v.Len()
+			if strconv.IntSize == 32 {
+				return uniq32(v, size)
+			}
 			ret := []any{}
 			// Scan small sets linearly and index them once they grow.
 			var index *uniqIndex

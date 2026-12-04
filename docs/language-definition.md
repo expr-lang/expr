@@ -999,6 +999,24 @@ Decodes the Base64 encoded string `v` back to its original form.
 fromBase64("SGVsbG8gV29ybGQ=") == "Hello World"
 ```
 
+### toHex(v) {#toHex}
+
+Encodes a string's bytes or a Go byte slice as a lowercase hexadecimal string.
+
+```expr
+toHex("hi") == "6869"
+```
+
+### fromHex(v) {#fromHex}
+
+Decodes a hexadecimal string into a string containing the original bytes. Both
+uppercase and lowercase digits are accepted. Odd lengths and non-hexadecimal
+characters are errors.
+
+```expr
+fromHex("6869") == "hi"
+```
+
 ### toPairs(map) {#toPairs}
 
 Converts a map to an array of key-value pairs.

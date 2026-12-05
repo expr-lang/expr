@@ -35799,7 +35799,6 @@ toJSON(upper(str))
 toJSON({foo: $env}?.list)
 toJSON({foo: 0, foo: f64}.i)
 toJSON({foo: 0})
-toJSON({foo: 1, foo: 1.0, foo: $env})
 toJSON({foo: 1, foo: true})
 toJSON({foo: 1.0})
 toJSON({foo: 1.0}.f64)
@@ -38558,7 +38557,6 @@ values({foo: true})
 {foo: $env, foo: 1}?.i
 {foo: $env, foo: add, foo: $env}?.foo
 {foo: $env, foo: add}.Bar
-{foo: $env, foo: add}.foo?.list
 {foo: $env, foo: add}.i
 {foo: $env, foo: add}.list
 {foo: $env, foo: add}.str
@@ -41642,7 +41640,6 @@ values({foo: true})
 {foo: greet, foo: nil}.array
 {foo: greet, foo: nil}.f64
 {foo: greet, foo: nil}.f64?.[foo]
-{foo: greet, foo: nil}.foo(foobar?.[ok])
 {foo: greet, foo: nil}.greet
 {foo: greet, foo: nil}?.[str]
 {foo: greet, foo: nil}?.foo

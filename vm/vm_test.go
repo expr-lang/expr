@@ -1595,3 +1595,24 @@ func TestRun_nil_embedded_pointer(t *testing.T) {
 		require.Contains(t, err.Error(), "cannot get Deep from nil *vm_test.NilEmbeddedInner")
 	}
 }
+
+func TestRun_MapLiteralDuplicateKeys(t *testing.T) {
+	tests := []struct {
+		code string
+		want any
+	}{
+		{`{"a": 1, "a": 2}`, map[string]any{"a": 2}},
+		{`{a: 1, b: 2, a: 3}`, map[string]any{"a": 3, "b": 2}},
+		{`{"a": 1, "a": 2, "a": 3}["a"]`, 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			program, err := expr.Compile(tt.code)
+			require.NoError(t, err)
+
+			got, err := vm.Run(program, nil)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

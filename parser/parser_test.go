@@ -1343,3 +1343,82 @@ func TestParse_max_nesting(t *testing.T) {
 	_, err := parser.Parse(strings.Repeat("(", ok) + "1" + strings.Repeat(")", ok))
 	require.NoError(t, err)
 }
+
+func TestParserReuse(t *testing.T) {
+	t.Run("reuses parser across valid expressions", func(t *testing.T) {
+		var p parser.Parser
+
+		tree1, err := p.Parse("1 + 2", nil)
+		require.NoError(t, err)
+		assert.Equal(t, Dump(&BinaryNode{
+			Operator: "+",
+			Left:     &IntegerNode{Value: 1},
+			Right:    &IntegerNode{Value: 2},
+		}), Dump(tree1.Node))
+
+		tree2, err := p.Parse("foo * bar", nil)
+		require.NoError(t, err)
+		assert.Equal(t, Dump(&BinaryNode{
+			Operator: "*",
+			Left:     &IdentifierNode{Value: "foo"},
+			Right:    &IdentifierNode{Value: "bar"},
+		}), Dump(tree2.Node))
+	})
+
+	t.Run("resets error state after parse and lex errors", func(t *testing.T) {
+		var p parser.Parser
+
+		_, err := p.Parse("1 +", nil)
+		require.Error(t, err)
+
+		tree, err := p.Parse("42", nil)
+		require.NoError(t, err)
+		assert.Equal(t, Dump(&IntegerNode{Value: 42}), Dump(tree.Node))
+
+		_, err = p.Parse(`"unterminated`, nil)
+		require.Error(t, err)
+
+		tree, err = p.Parse("true", nil)
+		require.NoError(t, err)
+		assert.Equal(t, Dump(&BoolNode{Value: true}), Dump(tree.Node))
+	})
+
+	t.Run("resets nodeCount across calls and after hitting MaxNodes", func(t *testing.T) {
+		var p parser.Parser
+		cfg := conf.CreateNew()
+		cfg.MaxNodes = 3
+
+		// "1 + 2" allocates 3 AST nodes: 1, 2, and +.
+		for i := 0; i < 3; i++ {
+			tree, err := p.Parse("1 + 2", cfg)
+			require.NoError(t, err, "iteration %d should not accumulate nodeCount from prior calls", i)
+			require.NotNil(t, tree.Node)
+		}
+
+		// Exceed MaxNodes on one call, then verify a subsequent valid call succeeds.
+		_, err := p.Parse("1 + 2 + 3", cfg)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "exceeds maximum allowed nodes")
+
+		tree, err := p.Parse("1 + 2", cfg)
+		require.NoError(t, err)
+		require.NotNil(t, tree.Node)
+	})
+
+	t.Run("resets stashed token after aborted negated operator parse", func(t *testing.T) {
+		var p parser.Parser
+		cfg := conf.CreateNew()
+		cfg.MaxNodes = 2
+
+		// While parsing "2" on the right side of "+", "not in" has lower precedence
+		// than "+", so "in" is stashed; creating the "+" BinaryNode then exceeds
+		// MaxNodes and aborts before the stashed token is consumed.
+		_, err := p.Parse("1 + 2 not in [1]", cfg)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "exceeds maximum allowed nodes")
+
+		tree, err := p.Parse("7", nil)
+		require.NoError(t, err)
+		assert.Equal(t, Dump(&IntegerNode{Value: 7}), Dump(tree.Node))
+	})
+}

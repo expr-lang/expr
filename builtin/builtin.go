@@ -212,8 +212,8 @@ var Builtins = []*Function{
 			if err := checkSize(args[0], limit, sizePrint); err != nil {
 				return nil, 0, err
 			}
-			out := String(args[0]).(string)
-			return out, budget.StringGrowth(len(out), args[0]), nil
+			out := String(args[0])
+			return out, budget.StringGrowth(len(out.(string)), args[0]), nil
 		},
 		Types: types(new(func(any any) string)),
 	},

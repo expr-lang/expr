@@ -133,12 +133,16 @@ func TestMemoryBudget_reverse_remaining(t *testing.T) {
 // sharedArrays returns an expression that builds a tree of 2^(n+1) leaves out
 // of n+1 arrays, each holding the previous one twice, and calls fn on it.
 func sharedArrays(fn, leaf string, n int) string {
+	return fmt.Sprintf("%s %s(a%d)", sharedArrayLets(leaf, n), fn, n)
+}
+
+// sharedArrayLets returns the let statements of sharedArrays.
+func sharedArrayLets(leaf string, n int) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "let a0 = [%s, %s];", leaf, leaf)
 	for i := 1; i <= n; i++ {
 		fmt.Fprintf(&b, " let a%d = [a%d, a%d];", i, i-1, i-1)
 	}
-	fmt.Fprintf(&b, " %s(a%d)", fn, n)
 	return b.String()
 }
 
@@ -159,6 +163,44 @@ func TestMemoryBudget_shared_arrays(t *testing.T) {
 			})
 		}
 	}
+}
+
+// A long string shared by many arrays is copied into the output each time.
+func TestMemoryBudget_shared_strings(t *testing.T) {
+	for _, fn := range []string{"toJSON", "string"} {
+		code := `let s = repeat("a", 100000); ` + sharedArrays(fn, "s", 20)
+		t.Run(fn, func(t *testing.T) {
+			program, err := expr.Compile(code)
+			require.NoError(t, err)
+
+			alloc := totalAlloc(func() {
+				_, err = expr.Run(program, nil)
+			})
+			require.Error(t, err)
+			require.Contains(t, err.Error(), "memory budget exceeded")
+			require.Less(t, alloc, uint64(100<<20), "allocated %d bytes before failing", alloc)
+		})
+	}
+}
+
+// toJSON indents each line by its depth, so deeply nested values cost more.
+func TestMemoryBudget_toJSON_indentation(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(sharedArrayLets("1", 12))
+	b.WriteString(" let c0 = a12;")
+	for i := 1; i <= 1000; i++ {
+		fmt.Fprintf(&b, " let c%d = [c%d];", i, i-1)
+	}
+	b.WriteString(" toJSON(c1000)")
+	program, err := expr.Compile(b.String())
+	require.NoError(t, err)
+
+	alloc := totalAlloc(func() {
+		_, err = expr.Run(program, nil)
+	})
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "memory budget exceeded")
+	require.Less(t, alloc, uint64(100<<20), "allocated %d bytes before failing", alloc)
 }
 
 func TestMemoryBudget_shared_arrays_within_budget(t *testing.T) {

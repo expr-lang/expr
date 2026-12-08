@@ -313,6 +313,17 @@ func TestBuiltin(t *testing.T) {
 	}
 }
 
+func TestBuiltin_take_array(t *testing.T) {
+	env := map[string]any{"arr": [3]int{1, 2, 3}}
+
+	program, err := expr.Compile(`take(arr, 2)`, expr.Env(env))
+	require.NoError(t, err)
+
+	out, err := expr.Run(program, env)
+	require.NoError(t, err)
+	assert.Equal(t, []int{1, 2}, out)
+}
+
 func TestBuiltin_get_struct_non_string_key(t *testing.T) {
 	type anyEnv struct{ Foo any }
 	env := anyEnv{Foo: mock.Foo{Value: "a"}}

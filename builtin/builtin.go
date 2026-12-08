@@ -755,6 +755,11 @@ var Builtins = []*Function{
 			} else {
 				to = int(n.Int())
 			}
+			if v.Kind() == reflect.Array && !v.CanAddr() {
+				newValue := reflect.New(v.Type()).Elem()
+				newValue.Set(v)
+				v = newValue
+			}
 			return v.Slice(0, to).Interface(), nil
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {

@@ -207,8 +207,14 @@ var Builtins = []*Function{
 		},
 	},
 	{
-		Name:  "string",
-		Fast:  String,
+		Name: "string",
+		Safe: func(limit uint, args ...any) (any, uint, error) {
+			if err := checkSize(args[0], limit, sizePrint); err != nil {
+				return nil, 0, err
+			}
+			out := String(args[0]).(string)
+			return out, budget.StringGrowth(len(out), args[0]), nil
+		},
 		Types: types(new(func(any any) string)),
 	},
 	{
@@ -508,7 +514,10 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "toJSON",
-		Safe: func(_ uint, args ...any) (any, uint, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
+			if err := checkSize(args[0], limit, sizeJSON); err != nil {
+				return nil, 0, err
+			}
 			b, err := json.MarshalIndent(args[0], "", "  ")
 			if err != nil {
 				return nil, 0, err
@@ -1075,21 +1084,19 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "flatten",
-		Safe: func(_ uint, args ...any) (any, uint, error) {
-			var size uint
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) != 1 {
 				return nil, 0, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
 			}
 			v := reflect.ValueOf(args[0])
 			if v.Kind() != reflect.Array && v.Kind() != reflect.Slice {
-				return nil, size, fmt.Errorf("cannot flatten %s", v.Kind())
+				return nil, 0, fmt.Errorf("cannot flatten %s", v.Kind())
 			}
-			ret, err := flatten(v, 0)
+			size, err := flattenSize(v, limit)
 			if err != nil {
 				return nil, 0, err
 			}
-			size = uint(len(ret))
-			return ret, size, nil
+			return flatten(v, make([]any, 0, size)), size, nil
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {
 			if len(args) != 1 {

@@ -129,3 +129,89 @@ func TestMemoryBudget_reverse_remaining(t *testing.T) {
 		})
 	}
 }
+
+// sharedArrays returns an expression that builds a tree of 2^(n+1) leaves out
+// of n+1 arrays, each holding the previous one twice, and calls fn on it.
+func sharedArrays(fn, leaf string, n int) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "let a0 = [%s, %s];", leaf, leaf)
+	for i := 1; i <= n; i++ {
+		fmt.Fprintf(&b, " let a%d = [a%d, a%d];", i, i-1, i-1)
+	}
+	fmt.Fprintf(&b, " %s(a%d)", fn, n)
+	return b.String()
+}
+
+func TestMemoryBudget_shared_arrays(t *testing.T) {
+	for _, fn := range []string{"toJSON", "string", "flatten"} {
+		for _, leaf := range []string{"1", "[]"} {
+			code := sharedArrays(fn, leaf, 40)
+			t.Run(fn+"/"+leaf, func(t *testing.T) {
+				program, err := expr.Compile(code)
+				require.NoError(t, err)
+
+				alloc := totalAlloc(func() {
+					_, err = expr.Run(program, nil)
+				})
+				require.Error(t, err)
+				require.Contains(t, err.Error(), "memory budget exceeded")
+				require.Less(t, alloc, uint64(100<<20), "allocated %d bytes before failing", alloc)
+			})
+		}
+	}
+}
+
+func TestMemoryBudget_shared_arrays_within_budget(t *testing.T) {
+	for _, tt := range []struct {
+		fn   string
+		want any
+	}{
+		{"toJSON", "[\n  [\n    1,\n    1\n  ],\n  [\n    1,\n    1\n  ]\n]"},
+		{"string", "[[1 1] [1 1]]"},
+		{"flatten", []any{1, 1, 1, 1}},
+	} {
+		t.Run(tt.fn, func(t *testing.T) {
+			out, err := expr.Eval(sharedArrays(tt.fn, "1", 1), nil)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, out)
+		})
+	}
+}
+
+type opaqueValue struct {
+	big []int
+}
+
+func (opaqueValue) String() string               { return "opaque" }
+func (opaqueValue) MarshalJSON() ([]byte, error) { return []byte(`"opaque"`), nil }
+
+type hiddenFields struct {
+	Name  string
+	big   []int
+	Skip  []int `json:"-"`
+	Value opaqueValue
+}
+
+// Values the encoder does not walk are not counted against the budget.
+func TestMemoryBudget_skips_unencoded_values(t *testing.T) {
+	big := make([]int, 1000)
+	env := map[string]any{
+		"v": hiddenFields{Name: "a", big: big, Skip: big, Value: opaqueValue{big: big}},
+		"o": opaqueValue{big: big},
+	}
+	for _, tt := range []struct {
+		code string
+		want string
+	}{
+		{`toJSON(v)`, "{\n  \"Name\": \"a\",\n  \"Value\": \"opaque\"\n}"},
+		{`string(o)`, "opaque"},
+	} {
+		t.Run(tt.code, func(t *testing.T) {
+			program, err := expr.Compile(tt.code)
+			require.NoError(t, err)
+			out, err := (&vm.VM{MemoryBudget: 100}).Run(program, env)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, out)
+		})
+	}
+}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/expr-lang/expr"
 	"github.com/expr-lang/expr/builtin"
+	"github.com/expr-lang/expr/vm"
 	"github.com/expr-lang/expr/checker"
 	"github.com/expr-lang/expr/conf"
 	"github.com/expr-lang/expr/parser"
@@ -475,6 +476,44 @@ func TestBuiltin_fast_extra_arguments_unchecked(t *testing.T) {
 type identity struct{}
 
 func (identity) N(v any) any { return v }
+
+func TestHexBuiltins(t *testing.T) {
+	env := map[string]any{"raw": []byte{0x00, 0xff, 0x80}}
+	for _, tc := range []struct {
+		expr, want string
+	}{
+		{`toHex("hello")`, "68656c6c6f"},
+		{`toHex(raw)`, "00ff80"},
+		{`fromHex("00FF80")`, "\x00\xff\x80"},
+		{`toHex(fromHex("00FF80"))`, "00ff80"},
+		{`fromHex(toHex("汉"))`, "汉"},
+		{`fromHex(toHex(""))`, ""},
+	} {
+		t.Run(tc.expr, func(t *testing.T) {
+			program, err := expr.Compile(tc.expr, expr.Env(env))
+			require.NoError(t, err)
+			out, err := expr.Run(program, env)
+			require.NoError(t, err)
+			require.Equal(t, tc.want, out)
+		})
+	}
+
+	for _, invalid := range []string{`fromHex("f")`, `fromHex("zz")`} {
+		program, err := expr.Compile(invalid)
+		require.NoError(t, err)
+		_, err = expr.Run(program, nil)
+		require.Error(t, err)
+	}
+	_, err := expr.Compile(`toHex(123)`)
+	require.Error(t, err)
+
+	machine := vm.VM{MemoryBudget: 4}
+	program, err := expr.Compile(`toHex(raw)`, expr.Env(env))
+	require.NoError(t, err)
+	_, err = machine.Run(program, env)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "memory budget exceeded")
+}
 
 func TestBuiltin_date_location_only(t *testing.T) {
 	_, err := expr.Compile(`date(timezone("UTC"))`)

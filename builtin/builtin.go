@@ -2,6 +2,7 @@ package builtin
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -550,6 +551,49 @@ var Builtins = []*Function{
 		Name: "fromBase64",
 		Func: func(args ...any) (any, error) {
 			b, err := base64.StdEncoding.DecodeString(args[0].(string))
+			if err != nil {
+				return nil, err
+			}
+			return string(b), nil
+		},
+		Types: types(new(func(string) string)),
+	},
+	{
+		Name: "toHex",
+		Safe: func(limit uint, args ...any) (any, uint, error) {
+			var data []byte
+			var size uint
+			switch v := args[0].(type) {
+			case string:
+				size = uint(len(v))
+			case []byte:
+				size = uint(len(v))
+				data = v
+			default:
+				return nil, 0, fmt.Errorf("toHex expects a string or byte slice, got %T", v)
+			}
+			if size > (^uint(0)>>1)/2 {
+				return nil, 0, budget.ErrExceeded
+			}
+			growth := budget.StringGrowth(int(size*2), args[0])
+			if growth > limit {
+				return nil, 0, budget.ErrExceeded
+			}
+			if v, ok := args[0].(string); ok {
+				data = []byte(v)
+			}
+			return hex.EncodeToString(data), growth, nil
+		},
+		Types: types(new(func(string) string), new(func([]byte) string)),
+	},
+	{
+		Name: "fromHex",
+		Func: func(args ...any) (any, error) {
+			input, ok := args[0].(string)
+			if !ok {
+				return nil, fmt.Errorf("fromHex expects a string, got %T", args[0])
+			}
+			b, err := hex.DecodeString(input)
 			if err != nil {
 				return nil, err
 			}

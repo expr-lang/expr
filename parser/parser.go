@@ -79,7 +79,13 @@ func (p *Parser) Parse(input string, config *conf.Config) (*Tree, error) {
 	}
 	source := file.NewSource(input)
 	p.lexer.Reset(source)
+	p.current = Token{}
+	p.stashed = Token{}
+	p.hasStash = false
+	p.err = nil
+	p.depth = 0
 	p.nesting = 0
+	p.nodeCount = 0
 	p.next()
 	node := p.parseSequenceExpression()
 
@@ -94,8 +100,14 @@ func (p *Parser) Parse(input string, config *conf.Config) (*Tree, error) {
 	err := p.err
 
 	// cleanup non-reusable pointer values and reset state
+	p.current = Token{}
+	p.stashed = Token{}
+	p.hasStash = false
 	p.err = nil
 	p.config = nil
+	p.depth = 0
+	p.nesting = 0
+	p.nodeCount = 0
 	p.lexer.Reset(file.Source{})
 
 	if err != nil {

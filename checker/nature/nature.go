@@ -64,11 +64,13 @@ type Nature struct {
 	//	- Array-like types: then Ref is the Elem nature of array type (usually Type is []any, but ArrayOf can be any nature).
 	Ref *Nature
 
-	Nil       bool // If value is nil.
-	Strict    bool // If map is types.StrictMap.
-	Method    bool // If value retrieved from method. Usually used to determine amount of in arguments.
-	IsInteger bool // If it's a builtin integer or unsigned integer type.
-	IsFloat   bool // If it's a builtin float type.
+	Nil             bool // If value is nil.
+	MayBeNil        bool // A value of the described type, or an untyped nil.
+	MayBeNilPointer bool // A lookup may return a typed nil pointer.
+	Strict          bool // If map is types.StrictMap.
+	Method          bool // If value retrieved from method. Usually used to determine amount of in arguments.
+	IsInteger       bool // If it's a builtin integer or unsigned integer type.
+	IsFloat         bool // If it's a builtin float type.
 }
 
 type TypeData struct {
@@ -229,10 +231,15 @@ func (n *Nature) String() string {
 
 func (n *Nature) Deref(c *Cache) Nature {
 	t, _, changed := deref.TypeKind(n.Type, n.Kind)
-	if !changed {
-		return *n
+	nt := *n
+	if changed {
+		nt = c.FromType(t)
 	}
-	return c.FromType(t)
+	if changed || n.Type == nil || n.Kind == reflect.Interface {
+		nt.MayBeNil = n.MayBeNil || n.MayBeNilPointer
+		nt.MayBeNilPointer = false
+	}
+	return nt
 }
 
 func (n *Nature) Key(c *Cache) Nature {

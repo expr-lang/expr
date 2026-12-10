@@ -71,8 +71,10 @@ type predicateScope struct {
 }
 
 type varScope struct {
-	name   string
-	nature Nature
+	name        string
+	nature      Nature
+	arrayLength int // -1 if the length of a local variable is unknown.
+	nonNil      bool
 }
 
 // PatchAndCheck applies all patchers and checks the tree.
@@ -170,6 +172,13 @@ func (v *Checker) check(tree *parser.Tree) (reflect.Type, error) {
 			if nt.Kind != v.config.Expect {
 				return nil, fmt.Errorf("expected %v, but got %s", v.config.Expect, nt.String())
 			}
+		}
+		// A reduction can retain a typed nil seed even when its predicate
+		// supplies the inferred scalar type.
+		acceptsPointer := v.config.Expect == reflect.Ptr || v.config.Expect == reflect.Interface
+		if !v.config.ExpectAny && (nt.MayBeNil || nt.MayBeNilPointer && !acceptsPointer) {
+			v.error(tree.Node, "expected %v, but expression of type %s may return nil (use ?? to supply a fallback)", v.config.Expect, nt.String())
+			return nil, v.err.Bind(tree.Source)
 		}
 	}
 
@@ -294,16 +303,28 @@ func (v *Checker) error(node ast.Node, format string, args ...any) Nature {
 }
 
 func (v *Checker) identifierNode(node *ast.IdentifierNode) Nature {
-	for i := len(v.varScopes) - 1; i >= 0; i-- {
-		if v.varScopes[i].name == node.Value {
-			return v.varScopes[i].nature
-		}
+	if local := v.local(node.Value); local != nil {
+		return local.nature
 	}
 	if node.Value == "$env" && !v.config.Disabled["$env"] {
 		return Nature{}
 	}
 
 	return v.ident(node, node.Value, v.config.Strict, true)
+}
+
+func (v *Checker) local(name string) *varScope {
+	for i := len(v.varScopes) - 1; i >= 0; i-- {
+		if v.varScopes[i].name == name {
+			return &v.varScopes[i]
+		}
+	}
+	return nil
+}
+
+func (v *Checker) isEnv(node ast.Node) bool {
+	id, ok := node.(*ast.IdentifierNode)
+	return ok && id.Value == "$env" && !v.config.Disabled["$env"]
 }
 
 // ident method returns type of environment variable, builtin or function.
@@ -351,10 +372,13 @@ func (v *Checker) unaryNode(node *ast.UnaryNode) Nature {
 
 	case "+", "-":
 		if nt.IsNumber() {
+			// Unary + passes the operand through. Negation requires a number.
+			nt.MayBeNil = node.Operator == "+" && nt.MayBeNil
+			nt.MayBeNilPointer = node.Operator == "+" && nt.MayBeNilPointer
 			return nt
 		}
 		if nt.IsUnknown(&v.config.NtCache) {
-			return Nature{}
+			return Nature{MayBeNil: node.Operator == "+" && nt.MayBeNil}
 		}
 
 	default:
@@ -378,11 +402,18 @@ func (v *Checker) binaryNode(node *ast.BinaryNode) Nature {
 		}
 
 	case "or", "||", "and", "&&":
-		if l.IsBool() && r.IsBool() {
-			return v.config.NtCache.FromType(boolType)
-		}
-		if l.MaybeCompatible(&v.config.NtCache, r, BoolCheck) {
-			return v.config.NtCache.FromType(boolType)
+		if l.IsBool() && r.IsBool() || l.MaybeCompatible(&v.config.NtCache, r, BoolCheck) {
+			nt := v.config.NtCache.FromType(boolType)
+			if (l.MayBeNil || r.MayBeNil) && (v.config.ShortCircuit || v.config.Optimize) {
+				// Short circuit can return the right operand as is. Folding
+				// can also leave either operand as the result.
+				left, leftConstant := node.Left.(*ast.BoolNode)
+				right, rightConstant := node.Right.(*ast.BoolNode)
+				and := node.Operator == "and" || node.Operator == "&&"
+				nt.MayBeNil = r.MayBeNil && (!leftConstant || left.Value == and) ||
+					v.config.Optimize && l.MayBeNil && (!rightConstant || right.Value == and)
+			}
+			return nt
 		}
 
 	case "<", ">", ">=", "<=":
@@ -533,19 +564,27 @@ func (v *Checker) binaryNode(node *ast.BinaryNode) Nature {
 		}
 
 	case "??":
-		if l.Nil && !r.Nil {
+		if l.Nil && r.Nil {
+			return l
+		}
+		useFallback := v.canUseFallback(node.Left)
+		// Dereferencing a pointer or interface fallback can yield untyped nil.
+		right := node.Right.Nature()
+		mayBeNil := useFallback && (r.Nil || r.MayBeNil || right.IsPointer() || right.Kind == reflect.Interface)
+		mayBeNilPointer := useFallback && r.MayBeNilPointer
+		if l.Nil {
+			r.MayBeNil = mayBeNil
 			return r
 		}
-		if !l.Nil && r.Nil {
-			return l
+		if !r.Nil && !r.AssignableTo(l) {
+			return Nature{MayBeNil: mayBeNil, MayBeNilPointer: mayBeNilPointer}
 		}
-		if l.Nil && r.Nil {
-			return v.config.NtCache.NatureOf(nil)
+		if useFallback && r.Ref != nil {
+			l = v.mergeNilability(l, r, false)
 		}
-		if r.AssignableTo(l) {
-			return l
-		}
-		return Nature{}
+		l.MayBeNil = mayBeNil
+		l.MayBeNilPointer = mayBeNilPointer
+		return l
 
 	default:
 		return v.error(node, "unknown operator (%s)", node.Operator)
@@ -555,13 +594,77 @@ func (v *Checker) binaryNode(node *ast.BinaryNode) Nature {
 	return v.error(node, `invalid operation: %s (mismatched types %s and %s)`, node.Operator, l.String(), r.String())
 }
 
+func (v *Checker) canUseFallback(node ast.Node) bool {
+	switch n := node.(type) {
+	case *ast.ArrayNode, *ast.MapNode:
+		return false
+	case *ast.IdentifierNode:
+		if local := v.local(n.Value); local != nil {
+			return !local.nonNil
+		}
+	case *ast.SliceNode:
+		return v.canUseFallback(n.Node)
+	case *ast.BuiltinNode:
+		if n.Name == "map" || n.Name == "filter" {
+			return false // Both allocate a slice even with no elements.
+		}
+	}
+	nt := node.Nature()
+	return nt.Type == nil || nt.MayBeNil || nt.MayBeNilPointer || canHoldTypedNil(nt.Kind)
+}
+
+func canHoldTypedNil(kind reflect.Kind) bool {
+	switch kind {
+	case reflect.Ptr, reflect.Interface, reflect.Chan, reflect.Func, reflect.Map, reflect.Slice:
+		return true
+	}
+	return false
+}
+
 func (v *Checker) chainNode(node *ast.ChainNode) Nature {
-	return v.visit(node.Node)
+	nt := v.visit(node.Node)
+	// The chain normalizes a typed nil in the final result. Slicing a
+	// non-nil source cannot produce one.
+	if slice, ok := node.Node.(*ast.SliceNode); !ok || v.canUseFallback(slice.Node) {
+		nt.MayBeNil = nt.MayBeNil || nt.MayBeNilPointer || canHoldTypedNil(nt.Kind)
+		nt.MayBeNilPointer = false
+	}
+	// Any optional access along the receiver path can exit the whole chain.
+	for child := node.Node; !nt.MayBeNil; {
+		switch n := child.(type) {
+		case *ast.MemberNode:
+			if n.Optional {
+				// Method fetches use OpMethod, which binds even a nil receiver.
+				method, _, _ := MethodIndex(&v.config.NtCache, v.config.Env, n)
+				nt.MayBeNil = !method && v.optionalReceiverMayBeNil(n.Node, nt)
+			}
+			child = n.Node
+		case *ast.SliceNode:
+			nt.MayBeNil = n.Optional && v.optionalReceiverMayBeNil(n.Node, nt)
+			child = n.Node
+		case *ast.CallNode:
+			child = n.Callee
+		default:
+			return nt
+		}
+	}
+	return nt
+}
+
+func (v *Checker) optionalReceiverMayBeNil(node ast.Node, result Nature) bool {
+	if result.Type == nil {
+		// Preserve any tracked lookup miss on a dynamic chain result.
+		return node.Nature().MayBeNil || node.Nature().MayBeNilPointer
+	}
+	if v.isEnv(node) && v.local("$env") == nil {
+		return canHoldTypedNil(v.config.Env.Kind)
+	}
+	return v.canUseFallback(node)
 }
 
 func (v *Checker) memberNode(node *ast.MemberNode) Nature {
 	// $env variable
-	if an, ok := node.Node.(*ast.IdentifierNode); ok && an.Value == "$env" && !v.config.Disabled["$env"] {
+	if v.isEnv(node.Node) {
 		if name, ok := node.Property.(*ast.StringNode); ok {
 			strict := v.config.Strict
 			if node.Optional {
@@ -609,21 +712,30 @@ func (v *Checker) memberNode(node *ast.MemberNode) Nature {
 		if !prop.AssignableTo(base.Key(&v.config.NtCache)) && !prop.IsUnknown(&v.config.NtCache) {
 			return v.error(node.Property, "cannot use %s to get an element from %s", prop.String(), base.String())
 		}
+		nt := base.Elem(&v.config.NtCache)
 		if prop, ok := node.Property.(*ast.StringNode); ok && base.TypeData != nil {
 			if field, ok := base.Fields[prop.Value]; ok {
-				return field
+				nt = field
 			} else if base.Strict {
 				return v.error(node.Property, "unknown field %s", prop.Value)
 			}
 		}
-		return base.Elem(&v.config.NtCache)
+		nt.MayBeNilPointer = nt.MayBeNilPointer || nt.IsPointer()
+		return nt
 
 	case reflect.Array, reflect.Slice:
 		prop = prop.Deref(&v.config.NtCache)
 		if !prop.IsInteger && !prop.IsUnknown(&v.config.NtCache) {
 			return v.error(node.Property, "array elements can only be selected using an integer (got %s)", prop.String())
 		}
-		return base.Elem(&v.config.NtCache)
+		nt := base.Elem(&v.config.NtCache)
+		nt.MayBeNilPointer = nt.MayBeNilPointer || nt.IsPointer()
+		if literal, ok := node.Node.(*ast.ArrayNode); ok {
+			if index, inBounds := lookupIndex(node.Property, len(literal.Nodes)); inBounds {
+				nt = v.lookupElement(nt, literal.Nodes[index])
+			}
+		}
+		return nt
 
 	case reflect.Interface:
 		// For non-any interface types, we don't know the concrete type at
@@ -693,6 +805,7 @@ func (v *Checker) sliceNode(node *ast.SliceNode) Nature {
 		}
 	}
 
+	nt.MayBeNil = false // A slice operation on an untyped nil fails.
 	return nt
 }
 
@@ -713,7 +826,7 @@ func (v *Checker) callNode(node *ast.CallNode) Nature {
 	}
 
 	// $env is not callable.
-	if id, ok := node.Callee.(*ast.IdentifierNode); ok && id.Value == "$env" && !v.config.Disabled["$env"] {
+	if v.isEnv(node.Callee) {
 		return v.error(node, "%s is not callable", v.config.Env.String())
 	}
 
@@ -812,7 +925,7 @@ func (v *Checker) builtinNode(node *ast.BuiltinNode) Nature {
 			return v.error(node.Arguments[0], "builtin %v takes only array (got %v)", node.Name, collection.String())
 		}
 
-		v.begin(collection, varScope{"index", v.config.NtCache.FromType(intType)})
+		v.begin(collection, varScope{name: "index", nature: v.config.NtCache.FromType(intType)})
 		predicate := v.visit(node.Arguments[1])
 		v.end()
 
@@ -872,10 +985,12 @@ func (v *Checker) builtinNode(node *ast.BuiltinNode) Nature {
 			if collection.IsUnknown(&v.config.NtCache) {
 				return Nature{}
 			}
-			return collection.Elem(&v.config.NtCache)
+			nt := collection.Elem(&v.config.NtCache)
+			nt.MayBeNil = false // Summing a nil element fails.
+			return nt
 		}
 
-	case "find", "findLast":
+	case "find", "findLast", "findIndex", "findLastIndex":
 		collection := v.visit(node.Arguments[0])
 		collection = collection.Deref(&v.config.NtCache)
 		if !collection.IsArray() && !collection.IsUnknown(&v.config.NtCache) {
@@ -894,33 +1009,23 @@ func (v *Checker) builtinNode(node *ast.BuiltinNode) Nature {
 			if !predicateOut.IsBool() && !predicateOut.IsUnknown(&v.config.NtCache) {
 				return v.error(node.Arguments[1], "predicate should return boolean (got %s)", predicateOut.String())
 			}
-			if collection.IsUnknown(&v.config.NtCache) {
-				return Nature{}
+			guaranteedMatch := false
+			if p, ok := node.Arguments[1].(*ast.PredicateNode); ok {
+				constant, ok := p.Node.(*ast.BoolNode)
+				guaranteedMatch = ok && constant.Value && v.knownArrayLength(node.Arguments[0]) > 0
 			}
-			return collection.Elem(&v.config.NtCache)
-		}
-		return v.error(node.Arguments[1], "predicate should has one input and one output param")
-
-	case "findIndex", "findLastIndex":
-		collection := v.visit(node.Arguments[0])
-		collection = collection.Deref(&v.config.NtCache)
-		if !collection.IsArray() && !collection.IsUnknown(&v.config.NtCache) {
-			return v.error(node.Arguments[0], "builtin %v takes only array (got %v)", node.Name, collection.String())
-		}
-
-		v.begin(collection)
-		predicate := v.visit(node.Arguments[1])
-		v.end()
-
-		if predicate.IsFunc() &&
-			predicate.NumOut() == 1 &&
-			predicate.NumIn() == 1 && predicate.IsFirstArgUnknown(&v.config.NtCache) {
-
-			predicateOut := predicate.Out(&v.config.NtCache, 0)
-			if !predicateOut.IsBool() && !predicateOut.IsUnknown(&v.config.NtCache) {
-				return v.error(node.Arguments[1], "predicate should return boolean (got %s)", predicateOut.String())
+			if node.Name == "findIndex" || node.Name == "findLastIndex" {
+				nt := v.config.NtCache.FromType(intType)
+				nt.MayBeNil = !guaranteedMatch
+				return nt
 			}
-			return v.config.NtCache.FromType(intType)
+			nt := collection.Elem(&v.config.NtCache)
+			nt.MayBeNil = nt.MayBeNil || nt.Kind == reflect.Interface || !node.Throws && !guaranteedMatch
+			if guaranteedMatch {
+				nt = v.selectArrayEnd(nt, node.Arguments[0], node.Name == "findLast")
+			}
+			nt.MayBeNilPointer = nt.MayBeNilPointer || nt.IsPointer()
+			return nt
 		}
 		return v.error(node.Arguments[1], "predicate should has one input and one output param")
 
@@ -969,6 +1074,7 @@ func (v *Checker) builtinNode(node *ast.BuiltinNode) Nature {
 			predicate.NumOut() == 1 &&
 			predicate.NumIn() == 1 && predicate.IsFirstArgUnknown(&v.config.NtCache) {
 
+			collection.MayBeNil = false // Sorting an untyped nil fails.
 			return collection
 		}
 		return v.error(node.Arguments[1], "predicate should has one input and one output param")
@@ -980,27 +1086,60 @@ func (v *Checker) builtinNode(node *ast.BuiltinNode) Nature {
 			return v.error(node.Arguments[0], "builtin %v takes only array (got %v)", node.Name, collection.String())
 		}
 
-		v.begin(collection, varScope{"index", v.config.NtCache.FromType(intType)}, varScope{"acc", Nature{}})
+		v.begin(collection, varScope{name: "index", nature: v.config.NtCache.FromType(intType)}, varScope{name: "acc"})
 		predicate := v.visit(node.Arguments[1])
 		v.end()
 
+		var initial Nature
+		startIndex := 1
 		if len(node.Arguments) == 3 {
-			_ = v.visit(node.Arguments[2])
+			initial = v.visit(node.Arguments[2])
+			// The VM dereferences an explicit seed before storing it.
+			if initial.IsPointer() || initial.Type == nil || initial.Kind == reflect.Interface {
+				initial.MayBeNil = initial.MayBeNil || initial.MayBeNilPointer
+				initial.MayBeNilPointer = false
+			}
+			startIndex = 0
+		} else {
+			// Without an explicit seed the VM takes the first element as-is.
+			initial = collection.Elem(&v.config.NtCache)
+			initial.MayBeNil = initial.MayBeNil || initial.Kind == reflect.Interface
+			initial = v.selectArrayEnd(initial, node.Arguments[0], false)
+			initial.MayBeNilPointer = initial.MayBeNilPointer || initial.IsPointer()
 		}
 
 		if predicate.IsFunc() && predicate.NumOut() == 1 {
-			return *predicate.Ref
+			nt := *predicate.Ref
+			if initial.Nil || initial.MayBeNil || initial.MayBeNilPointer || initial.Ref != nil {
+				// A reduction with no iterations returns its initial value.
+				length := v.knownArrayLength(node.Arguments[0])
+				if length < 0 || length == startIndex {
+					nt = v.mergeNilability(nt, initial, false)
+				}
+			}
+			return nt
 		}
 		return v.error(node.Arguments[1], "predicate should has two input and one output param")
 
 	}
 
 	if id, ok := builtin.Index[node.Name]; ok {
+		f := builtin.Builtins[id]
 		switch node.Name {
 		case "get":
-			return v.checkBuiltinGet(node)
+			nt := v.checkBuiltinGet(node)
+			nt.MayBeNilPointer = nt.MayBeNilPointer || nt.IsPointer()
+			return nt
+		case "first", "last":
+			nt := v.checkFunction(f, node, node.Arguments)
+			if v.err == nil {
+				nt.MayBeNil = v.knownArrayLength(node.Arguments[0]) <= 0 || nt.Kind == reflect.Interface
+				nt = v.selectArrayEnd(nt, node.Arguments[0], node.Name == "last")
+				nt.MayBeNilPointer = nt.MayBeNilPointer || nt.IsPointer()
+			}
+			return nt
 		}
-		return v.checkFunction(builtin.Builtins[id], node, node.Arguments)
+		return v.checkFunction(f, node, node.Arguments)
 	}
 
 	return v.error(node, "unknown builtin %v", node.Name)
@@ -1026,17 +1165,15 @@ func (v *Checker) checkBuiltinGet(node *ast.BuiltinNode) Nature {
 	prop := v.visit(node.Arguments[1])
 	prop = prop.Deref(&v.config.NtCache)
 
-	if id, ok := node.Arguments[0].(*ast.IdentifierNode); ok && id.Value == "$env" && !v.config.Disabled["$env"] {
+	if v.isEnv(node.Arguments[0]) {
 		if s, ok := node.Arguments[1].(*ast.StringNode); ok {
-			if nt, ok := v.config.Env.Get(&v.config.NtCache, s.Value); ok {
-				return nt
-			}
+			return v.getEnv(s.Value)
 		}
-		return Nature{}
+		return Nature{MayBeNil: true}
 	}
 
 	if base.IsUnknown(&v.config.NtCache) {
-		return Nature{}
+		return Nature{MayBeNil: true}
 	}
 
 	switch base.Kind {
@@ -1044,14 +1181,172 @@ func (v *Checker) checkBuiltinGet(node *ast.BuiltinNode) Nature {
 		if !prop.IsInteger && !prop.IsUnknown(&v.config.NtCache) {
 			return v.error(node.Arguments[1], "non-integer slice index %s", prop.String())
 		}
-		return base.Elem(&v.config.NtCache)
+		nt := base.Elem(&v.config.NtCache)
+		length := v.knownArrayLength(node.Arguments[0])
+		nt.MayBeNil = nt.MayBeNil || nt.Kind == reflect.Interface
+		index, inBounds := lookupIndex(node.Arguments[1], length)
+		if literal, ok := node.Arguments[0].(*ast.ArrayNode); ok && inBounds {
+			nt = v.lookupElement(nt, literal.Nodes[index])
+		}
+		nt.MayBeNil = nt.MayBeNil || !inBounds
+		return nt
 	case reflect.Map:
 		if !prop.AssignableTo(base.Key(&v.config.NtCache)) && !prop.IsUnknown(&v.config.NtCache) {
 			return v.error(node.Arguments[1], "cannot use %s to get an element from %s", prop.String(), base.String())
 		}
-		return base.Elem(&v.config.NtCache)
+		nt := base.Elem(&v.config.NtCache)
+		nt.MayBeNil = true
+		return nt
 	}
 	return v.error(node.Arguments[0], "type %v does not support indexing", base.String())
+}
+
+func (v *Checker) getEnv(name string) Nature {
+	env := v.config.Env
+	nt, ok := env.Get(&v.config.NtCache, name)
+	if !ok {
+		return Nature{MayBeNil: true}
+	}
+	nt.MayBeNil = nt.MayBeNil || env.IsPointer() || nt.Kind == reflect.Interface || v.local("$env") != nil
+	if env.IsStruct() && !nt.Method && !nt.MayBeNil {
+		// get returns nil when the field path crosses a nil embedded pointer.
+		if index, ok := env.FieldIndex(&v.config.NtCache, name); ok {
+			t := env.Type
+			for _, i := range index[:len(index)-1] {
+				t = t.Field(i).Type
+				if t.Kind() == reflect.Ptr {
+					nt.MayBeNil = true
+					break
+				}
+			}
+		}
+	}
+	return nt
+}
+
+func (v *Checker) selectArrayEnd(nt Nature, source ast.Node, last bool) Nature {
+	if literal, ok := source.(*ast.ArrayNode); ok && len(literal.Nodes) > 0 {
+		index := 0
+		if last {
+			index = len(literal.Nodes) - 1
+		}
+		return v.lookupElement(nt, literal.Nodes[index])
+	}
+	return nt
+}
+
+func (v *Checker) lookupElement(nt Nature, node ast.Node) Nature {
+	selected := node.Nature()
+	nt = v.mergeNilability(nt, *selected, true)
+	nt.MayBeNil = nt.MayBeNil || selected.Kind == reflect.Interface || selected.Type == nil
+	nt.MayBeNilPointer = nt.MayBeNilPointer || selected.IsPointer()
+	return nt
+}
+
+// knownArrayLength returns -1 when the checker cannot prove the length. Only
+// trust array types on sources that produce a fixed-size value. Slicing and
+// builtins such as take can return a shorter slice with the same inferred type.
+func (v *Checker) knownArrayLength(node ast.Node) int {
+	nt := node.Nature()
+	if nt.Nil || nt.MayBeNil {
+		return -1
+	}
+	switch n := node.(type) {
+	case *ast.ArrayNode:
+		return len(n.Nodes)
+	case *ast.ChainNode:
+		return v.knownArrayLength(n.Node)
+	case *ast.IdentifierNode:
+		if local := v.local(n.Value); local != nil {
+			return local.arrayLength
+		}
+	case *ast.MemberNode:
+		if nt.Kind == reflect.Array && !v.isEnv(n.Node) {
+			base := n.Node.Nature().Deref(&v.config.NtCache)
+			switch base.Kind {
+			case reflect.Struct:
+				// The member is a declared struct field.
+			case reflect.Array, reflect.Slice, reflect.Map:
+				// Inferred element types in []any can describe a slice of an array.
+				if base.Type.Elem() != nt.Type {
+					return -1
+				}
+			default:
+				return -1
+			}
+		}
+	case *ast.CallNode, *ast.ConstantNode:
+		// A Go call or constant can supply a fixed-size value.
+	case *ast.BuiltinNode:
+		if n.Name != "get" {
+			return -1
+		}
+		literal, ok := n.Arguments[0].(*ast.ArrayNode)
+		if !ok {
+			return -1
+		}
+		index, ok := lookupIndex(n.Arguments[1], len(literal.Nodes))
+		if !ok {
+			return -1
+		}
+		// The selected expression may be a slice with an inferred array type.
+		return v.knownArrayLength(literal.Nodes[index])
+	default:
+		return -1
+	}
+	if nt.Kind == reflect.Array {
+		return nt.Type.Len()
+	}
+	return -1
+}
+
+const maxConstantIndexDepth = 8
+
+func lookupIndex(node ast.Node, length int) (int, bool) {
+	index, constant := constantIndex(node, maxConstantIndexDepth)
+	if index < 0 {
+		index += length
+	}
+	return index, constant && index >= 0 && index < length
+}
+
+// constantIndex evaluates small integer-only literal expressions with the
+// same int arithmetic as the VM. It never reads variables or calls functions.
+func constantIndex(node ast.Node, depth int) (int, bool) {
+	if depth == 0 || node.Nature().Type != intType {
+		return 0, false
+	}
+	switch n := node.(type) {
+	case *ast.IntegerNode:
+		return n.Value, true
+	case *ast.UnaryNode:
+		index, ok := constantIndex(n.Node, depth-1)
+		switch n.Operator {
+		case "+":
+			return index, ok
+		case "-":
+			return -index, ok
+		}
+	case *ast.BinaryNode:
+		left, leftOK := constantIndex(n.Left, depth-1)
+		right, rightOK := constantIndex(n.Right, depth-1)
+		if !leftOK || !rightOK {
+			return 0, false
+		}
+		switch n.Operator {
+		case "+":
+			return left + right, true
+		case "-":
+			return left - right, true
+		case "*":
+			return left * right, true
+		case "%":
+			if right != 0 {
+				return left % right, true
+			}
+		}
+	}
+	return 0, false
 }
 
 func (v *Checker) checkFunction(f *builtin.Function, node ast.Node, arguments []ast.Node) Nature {
@@ -1328,7 +1623,12 @@ func (v *Checker) variableDeclaratorNode(node *ast.VariableDeclaratorNode) Natur
 		}
 	}
 	varNature := v.visit(node.Value)
-	v.varScopes = append(v.varScopes, varScope{node.Name, varNature})
+	v.varScopes = append(v.varScopes, varScope{
+		name:        node.Name,
+		nature:      varNature,
+		arrayLength: v.knownArrayLength(node.Value),
+		nonNil:      !v.canUseFallback(node.Value),
+	})
 	exprNature := v.visit(node.Expr)
 	v.varScopes = v.varScopes[:len(v.varScopes)-1]
 	return exprNature
@@ -1355,10 +1655,18 @@ func (v *Checker) conditionalNode(node *ast.ConditionalNode) Nature {
 	t1 := v.visit(node.Exp1)
 	t2 := v.visit(node.Exp2)
 
+	cond, constant := node.Cond.(*ast.BoolNode)
+	useFirst, useSecond := !constant || cond.Value, !constant || !cond.Value
+	mayBeNil := useFirst && (t1.Nil || t1.MayBeNil) || useSecond && (t2.Nil || t2.MayBeNil)
+	mayBeNilPointer := useFirst && t1.MayBeNilPointer || useSecond && t2.MayBeNilPointer
 	if t1.Nil && !t2.Nil {
+		t2.MayBeNil = mayBeNil
+		t2.MayBeNilPointer = mayBeNilPointer
 		return t2
 	}
 	if !t1.Nil && t2.Nil {
+		t1.MayBeNil = mayBeNil
+		t1.MayBeNilPointer = mayBeNilPointer
 		return t1
 	}
 	if t1.Nil && t2.Nil {
@@ -1369,12 +1677,18 @@ func (v *Checker) conditionalNode(node *ast.ConditionalNode) Nature {
 			e1 := t1.Elem(&v.config.NtCache)
 			e2 := t2.Elem(&v.config.NtCache)
 			if !e1.AssignableTo(e2) || !e2.AssignableTo(e1) {
-				return v.config.NtCache.FromType(arrayType)
+				t1 = v.config.NtCache.FromType(arrayType)
+			} else if !constant || !cond.Value {
+				// Preserve the first branch's inferred types even when only
+				// the second branch contributes nilability.
+				t1 = v.mergeNilability(t1, t2, constant)
 			}
 		}
+		t1.MayBeNil = mayBeNil
+		t1.MayBeNilPointer = mayBeNilPointer
 		return t1
 	}
-	return Nature{}
+	return Nature{MayBeNil: mayBeNil, MayBeNilPointer: mayBeNilPointer}
 }
 
 func (v *Checker) arrayNode(node *ast.ArrayNode) Nature {
@@ -1382,10 +1696,11 @@ func (v *Checker) arrayNode(node *ast.ArrayNode) Nature {
 	allElementsAreSameType := true
 	for i, node := range node.Nodes {
 		curr := v.visit(node)
-		if i > 0 {
-			if curr.Kind != prev.Kind {
-				allElementsAreSameType = false
-			}
+		if i > 0 && curr.Kind != prev.Kind {
+			allElementsAreSameType = false
+		}
+		if allElementsAreSameType && (prev.MayBeNil || prev.MayBeNilPointer || prev.Ref != nil) {
+			curr = v.mergeNilability(curr, prev, false)
 		}
 		prev = curr
 	}
@@ -1393,6 +1708,21 @@ func (v *Checker) arrayNode(node *ast.ArrayNode) Nature {
 		return prev.MakeArrayOf(&v.config.NtCache)
 	}
 	return v.config.NtCache.FromType(arrayType)
+}
+
+// mergeNilability keeps the existing type, including inferred array element
+// types. With replace set, all nilability comes from other.
+func (v *Checker) mergeNilability(nt, other Nature, replace bool) Nature {
+	nt.MayBeNil = other.Nil || other.MayBeNil || !replace && nt.MayBeNil
+	nt.MayBeNilPointer = other.MayBeNilPointer || !replace && nt.MayBeNilPointer
+	if nt.IsArray() && other.IsArray() && (other.Ref != nil || replace && nt.Ref != nil) {
+		elem := nt.Elem(&v.config.NtCache)
+		merged := v.mergeNilability(elem, other.Elem(&v.config.NtCache), replace)
+		if merged.MayBeNil != elem.MayBeNil || merged.MayBeNilPointer != elem.MayBeNilPointer || merged.Ref != elem.Ref {
+			nt.Ref = &merged
+		}
+	}
+	return nt
 }
 
 func (v *Checker) mapNode(node *ast.MapNode) Nature {

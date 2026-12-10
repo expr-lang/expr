@@ -60,6 +60,19 @@ type.
 ```expr
 let arr = [1, 2, 3]; int(arr[0])
 ```
+
+When you specify a result type and enable `WarnOnAny()`, the checker also rejects a result it infers may be `nil`.
+A fallback such as `find(ints, # > 5) ?? 0` supplies a result when there is no match. This also applies to
+optional accesses such as `get(rows, 0)?.Count ?? 0`. A lookup that returns a typed nil pointer can also
+produce `nil` when the expression dereferences it, for example with unary `+` or an explicit `reduce` seed.
+
+The checker uses known array lengths, including fixed-size Go arrays passed through fields and locals.
+Optional access recognizes a non-nil array literal bound to a local variable. With a known index into an
+array literal, both `get` and direct indexing check the selected element for `nil`. The checker can also use
+`get` with a known index to identify a fixed array within the literal. Index proofs recognize
+integer literals and expressions up to eight levels deep using unary signs, `+`, `-`, `*`, and `%`. The `find`
+variants recognize a literal `true` predicate on a known nonempty array. A fallback may still be required when
+a slice's length depends on the environment or when a separate condition guards a lookup.
 :::
 
 

@@ -113,6 +113,7 @@ func TestBuiltin_UniqNumbers(t *testing.T) {
 }
 
 func TestBuiltin(t *testing.T) {
+	assert.SkipNoReflectMethod(t)
 	ArrayWithNil := []any{42}
 	env := map[string]any{
 		"ArrayOfString":    []string{"foo", "bar", "baz"},
@@ -460,6 +461,7 @@ func TestBuiltin_wrong_number_of_arguments_unchecked(t *testing.T) {
 // Extra arguments of a Fast builtin in an unchecked call must not stay on the
 // stack and leak into the surrounding expression.
 func TestBuiltin_fast_extra_arguments_unchecked(t *testing.T) {
+	assert.SkipNoReflectMethod(t)
 	env := map[string]any{
 		"x":  "X",
 		"fn": func() any { return identity{} },
@@ -527,6 +529,7 @@ func TestBuiltin_types(t *testing.T) {
 }
 
 func TestBuiltin_memory_limits(t *testing.T) {
+	assert.SkipNoReflectMethod(t)
 	tests := []struct {
 		input string
 	}{

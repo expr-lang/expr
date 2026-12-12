@@ -982,7 +982,12 @@ func (c *compiler) BuiltinNode(node *ast.BuiltinNode) {
 		c.compile(node.Arguments[0])
 		c.derefInNeeded(node.Arguments[0])
 		c.emit(OpBegin)
-		c.emit(OpInt, 0)
+		if kind(node.Type()) == reflect.Float64 {
+			// Start from 0.0, so that a sum of no floats is a float too.
+			c.emitPush(0.0)
+		} else {
+			c.emit(OpInt, 0)
+		}
 		c.emit(OpSetAcc)
 		c.emitLoop(func() {
 			if len(node.Arguments) == 2 {

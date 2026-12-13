@@ -982,7 +982,7 @@ func (c *compiler) BuiltinNode(node *ast.BuiltinNode) {
 		c.compile(node.Arguments[0])
 		c.derefInNeeded(node.Arguments[0])
 		c.emit(OpBegin)
-		if kind(node.Type()) == reflect.Float64 {
+		if k := kind(node.Type()); k == reflect.Float64 || k == reflect.Float32 {
 			// Start from 0.0, so that a sum of no floats is a float too.
 			c.emitPush(0.0)
 		} else {

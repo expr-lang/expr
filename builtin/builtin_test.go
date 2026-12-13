@@ -530,7 +530,7 @@ func TestBuiltin_memory_limits(t *testing.T) {
 	tests := []struct {
 		input string
 	}{
-		{`repeat("\xc4<\xc4\xc4\xc4",10009999990)`},
+		{fmt.Sprintf(`repeat("\xc4<\xc4\xc4\xc4",%d)`, math.MaxInt)},
 	}
 
 	for _, test := range tests {

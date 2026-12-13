@@ -524,11 +524,17 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 			size := vm.pop().(int)
 			vm.memGrow(uint(size))
 			m := make(map[string]any)
-			for i := size - 1; i >= 0; i-- {
-				value := vm.pop()
-				key := vm.pop()
-				m[key.(string)] = value
+			if 2*size > len(vm.Stack) {
+				panic("stack underflow")
 			}
+			// Assign pairs in source order so that, for duplicate keys,
+			// the last one wins (as in JSON, JavaScript and Python).
+			base := len(vm.Stack) - 2*size
+			for i := 0; i < size; i++ {
+				m[vm.Stack[base+2*i].(string)] = vm.Stack[base+2*i+1]
+			}
+			clearSlice(vm.Stack[base:])
+			vm.Stack = vm.Stack[:base]
 			vm.push(m)
 
 		case OpLen:

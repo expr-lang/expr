@@ -9,60 +9,53 @@ import (
 type inArray struct{}
 
 func (*inArray) Visit(node *Node) {
-	switch n := (*node).(type) {
-	case *BinaryNode:
-		if n.Operator == "in" {
-			if array, ok := n.Right.(*ArrayNode); ok {
-				if len(array.Nodes) > 0 {
-					t := n.Left.Type()
-					if t == nil || t.Kind() != reflect.Int {
-						// This optimization can be only performed if left side is int type,
-						// as runtime.in func uses reflect.Map.MapIndex and keys of map must,
-						// be same as checked value type.
-						goto string
-					}
+	n, ok := (*node).(*BinaryNode)
+	if !ok || n.Operator != "in" {
+		return
+	}
+	array, ok := n.Right.(*ArrayNode)
+	if !ok || len(array.Nodes) == 0 {
+		return
+	}
 
-					for _, a := range array.Nodes {
-						if _, ok := a.(*IntegerNode); !ok {
-							goto string
-						}
-					}
-					{
-						value := make(map[int]struct{})
-						for _, a := range array.Nodes {
-							value[a.(*IntegerNode).Value] = struct{}{}
-						}
-						m := &ConstantNode{Value: value}
-						m.SetType(reflect.TypeOf(value))
-						patchCopyType(node, &BinaryNode{
-							Operator: n.Operator,
-							Left:     n.Left,
-							Right:    m,
-						})
-					}
-
-				string:
-					for _, a := range array.Nodes {
-						if _, ok := a.(*StringNode); !ok {
-							return
-						}
-					}
-					{
-						value := make(map[string]struct{})
-						for _, a := range array.Nodes {
-							value[a.(*StringNode).Value] = struct{}{}
-						}
-						m := &ConstantNode{Value: value}
-						m.SetType(reflect.TypeOf(value))
-						patchCopyType(node, &BinaryNode{
-							Operator: n.Operator,
-							Left:     n.Left,
-							Right:    m,
-						})
-					}
-
-				}
+	// This optimization can only be performed when the left side has the exact
+	// map key type (int or string), because runtime.In uses reflect.Map.MapIndex,
+	// which panics if the lookup key is not assignable to the map's key type.
+	switch n.Left.Type() {
+	case integerType:
+		for _, a := range array.Nodes {
+			if _, ok := a.(*IntegerNode); !ok {
+				return
 			}
 		}
+		value := make(map[int]struct{}, len(array.Nodes))
+		for _, a := range array.Nodes {
+			value[a.(*IntegerNode).Value] = struct{}{}
+		}
+		m := &ConstantNode{Value: value}
+		m.SetType(reflect.TypeOf(value))
+		patchCopyType(node, &BinaryNode{
+			Operator: n.Operator,
+			Left:     n.Left,
+			Right:    m,
+		})
+
+	case stringType:
+		for _, a := range array.Nodes {
+			if _, ok := a.(*StringNode); !ok {
+				return
+			}
+		}
+		value := make(map[string]struct{}, len(array.Nodes))
+		for _, a := range array.Nodes {
+			value[a.(*StringNode).Value] = struct{}{}
+		}
+		m := &ConstantNode{Value: value}
+		m.SetType(reflect.TypeOf(value))
+		patchCopyType(node, &BinaryNode{
+			Operator: n.Operator,
+			Left:     n.Left,
+			Right:    m,
+		})
 	}
 }

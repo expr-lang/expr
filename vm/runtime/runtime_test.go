@@ -191,3 +191,14 @@ func TestStructField_nilEmbeddedPointer(t *testing.T) {
 	_, ok := StructField(reflect.ValueOf(nilEmbeddedOuter{}), "Deep")
 	require.False(t, ok)
 }
+
+func TestIn_NilMapKey(t *testing.T) {
+	require.False(t, In(nil, map[int]int{0: 1}))
+	require.False(t, In(nil, map[string]int{"": 1}))
+	require.False(t, In(nil, map[bool]int{false: 1}))
+	require.True(t, In(nil, map[any]int{nil: 1}))
+	require.False(t, In(nil, map[any]int{"": 1}))
+	require.True(t, In(nil, map[*int]int{nil: 1}))
+	v := 1
+	require.False(t, In(nil, map[*int]int{&v: 1}))
+}

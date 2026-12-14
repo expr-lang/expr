@@ -332,7 +332,12 @@ func In(needle any, array any) bool {
 	case reflect.Map:
 		var value reflect.Value
 		if needle == nil {
-			value = v.MapIndex(reflect.Zero(v.Type().Key()))
+			switch v.Type().Key().Kind() {
+			case reflect.Interface, reflect.Ptr, reflect.Chan, reflect.UnsafePointer:
+				value = v.MapIndex(reflect.Zero(v.Type().Key()))
+			default:
+				return false
+			}
 		} else {
 			value = v.MapIndex(reflect.ValueOf(needle))
 		}

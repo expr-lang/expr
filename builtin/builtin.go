@@ -1142,6 +1142,22 @@ var Builtins = []*Function{
 				for i, v := range in {
 					array[i] = v
 				}
+			default:
+				v := reflect.ValueOf(args[0])
+				if v.Kind() == reflect.Slice || v.Kind() == reflect.Array {
+					elem := v.Type().Elem()
+					if target, ok := sortableElem(elem); ok {
+						convert := target != elem
+						array = make([]any, v.Len())
+						for i := 0; i < v.Len(); i++ {
+							e := v.Index(i)
+							if convert {
+								e = e.Convert(target)
+							}
+							array[i] = e.Interface()
+						}
+					}
+				}
 			}
 
 			var desc bool

@@ -16,8 +16,46 @@ var (
 	arrayType    = reflect.TypeOf([]any{})
 	mapType      = reflect.TypeOf(map[any]any{})
 	timeType     = reflect.TypeOf(new(time.Time)).Elem()
+	durationType = reflect.TypeOf(time.Duration(0))
 	locationType = reflect.TypeOf(new(time.Location))
 )
+
+// sortableKinds maps every basic kind runtime.Less can order to the
+// predeclared type of that kind. Bool is left out on purpose: runtime.Less has
+// no case for it and panics when asked to compare two bools.
+var sortableKinds = map[reflect.Kind]reflect.Type{
+	reflect.Int:     integerType,
+	reflect.Int8:    reflect.TypeOf(int8(0)),
+	reflect.Int16:   reflect.TypeOf(int16(0)),
+	reflect.Int32:   reflect.TypeOf(int32(0)),
+	reflect.Int64:   reflect.TypeOf(int64(0)),
+	reflect.Uint:    reflect.TypeOf(uint(0)),
+	reflect.Uint8:   reflect.TypeOf(uint8(0)),
+	reflect.Uint16:  reflect.TypeOf(uint16(0)),
+	reflect.Uint32:  reflect.TypeOf(uint32(0)),
+	reflect.Uint64:  reflect.TypeOf(uint64(0)),
+	reflect.Float32: reflect.TypeOf(float32(0)),
+	reflect.Float64: floatType,
+	reflect.String:  reflect.TypeOf(""),
+}
+
+// sortableElem reports whether runtime.Less can order values of the slice or
+// array element type t, and returns the type the elements must have before
+// they are sorted. time.Time, time.Duration and any are compared by
+// runtime.Less as they are. A named type over an orderable basic kind, such as
+// type ID int, is converted to the predeclared type of that kind, because
+// runtime.Less type switches on the predeclared types only. Anything else,
+// bool included, is not sortable and keeps the existing no-op behavior.
+func sortableElem(t reflect.Type) (reflect.Type, bool) {
+	switch t {
+	case timeType, durationType, anyType:
+		return t, true
+	}
+	if base, ok := sortableKinds[t.Kind()]; ok {
+		return base, true
+	}
+	return nil, false
+}
 
 func kind(t reflect.Type) reflect.Kind {
 	if t == nil {

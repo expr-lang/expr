@@ -202,3 +202,9 @@ func TestIn_NilMapKey(t *testing.T) {
 	v := 1
 	require.False(t, In(nil, map[*int]int{&v: 1}))
 }
+
+func TestIn_NonAssignableMapKey(t *testing.T) {
+	// User maps still require an assignable key, even when the value type is struct{}.
+	require.Panics(t, func() { In(int64(2), map[int]struct{}{2: {}}) })
+	require.Panics(t, func() { In(42, map[string]struct{}{"a": {}}) })
+}

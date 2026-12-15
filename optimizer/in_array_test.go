@@ -177,6 +177,40 @@ func TestOptimize_in_array_string_eval(t *testing.T) {
 			want: true,
 		},
 		{
+			name: "ternary returns int64 from any",
+			code: `(Cond ? 1 : X) in [1, 2]`,
+			env:  envStruct{X: int64(2)},
+			want: true,
+		},
+		{
+			name: "identifier bound to a dynamic ternary",
+			code: `let v = Cond ? 1 : X; v in [1, 2]`,
+			env:  envStruct{X: int64(2)},
+			want: true,
+		},
+		{
+			name: "ternary returns float from map",
+			code: `(Cond ? 1 : M.k) in [1, 2]`,
+			env:  envStruct{M: map[string]any{"k": 2.0}},
+			want: true,
+		},
+		{
+			name: "ternary returns int for string array",
+			code: `(Cond ? "a" : X) in ["a", "b"]`,
+			env:  envStruct{X: 42},
+			want: false,
+		},
+		{
+			name: "max returns fractional float",
+			code: `max(1, 2.5) in [1, 2]`,
+			want: false,
+		},
+		{
+			name: "min returns integral float",
+			code: `min(3, 2.0) in [1, 2]`,
+			want: true,
+		},
+		{
 			name: "ternary nil branch in empty-string array",
 			code: `(Cond ? Str : nil) in ["", "a"]`,
 			env:  envStruct{Cond: false, Str: "a"},

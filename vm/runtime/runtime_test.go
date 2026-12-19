@@ -195,7 +195,7 @@ func TestStructField_nilEmbeddedPointer(t *testing.T) {
 type namedMapKey string
 
 func TestIn_namedMapKey(t *testing.T) {
-	m := map[namedMapKey]bool{"x": true}
+	m := map[namedMapKey]bool{"x": true, "\x01": true}
 	if !In("x", m) {
 		t.Fatal("expected a string key to match its named map key type")
 	}

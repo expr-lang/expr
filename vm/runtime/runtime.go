@@ -337,7 +337,7 @@ func In(needle any, array any) bool {
 			key := reflect.ValueOf(needle)
 			mapKeyType := v.Type().Key()
 			if !key.Type().AssignableTo(mapKeyType) {
-				if !key.Type().ConvertibleTo(mapKeyType) {
+				if key.Kind() != mapKeyType.Kind() || !key.Type().ConvertibleTo(mapKeyType) {
 					return false
 				}
 				key = key.Convert(mapKeyType)

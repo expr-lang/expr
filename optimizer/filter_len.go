@@ -12,7 +12,8 @@ func (*filterLen) Visit(node *Node) {
 		len(ln.Arguments) == 1 {
 		if filter, ok := ln.Arguments[0].(*BuiltinNode); ok &&
 			filter.Name == "filter" &&
-			len(filter.Arguments) == 2 {
+			len(filter.Arguments) == 2 &&
+			filter.Map == nil {
 			patchCopyType(node, &BuiltinNode{
 				Name:      "count",
 				Arguments: filter.Arguments,

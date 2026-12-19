@@ -191,3 +191,15 @@ func TestStructField_nilEmbeddedPointer(t *testing.T) {
 	_, ok := StructField(reflect.ValueOf(nilEmbeddedOuter{}), "Deep")
 	require.False(t, ok)
 }
+
+type namedMapKey string
+
+func TestIn_namedMapKey(t *testing.T) {
+	m := map[namedMapKey]bool{"x": true}
+	if !In("x", m) {
+		t.Fatal("expected a string key to match its named map key type")
+	}
+	if In(1, m) {
+		t.Fatal("did not expect an incompatible key type to match")
+	}
+}

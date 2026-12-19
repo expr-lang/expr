@@ -155,6 +155,19 @@ func TestBuiltin(t *testing.T) {
 		{`float(5)`, 5.0},
 		{`float(5.5)`, 5.5},
 		{`float("5.5")`, 5.5},
+		{`int8(-128)`, int8(-128)},
+		{`int8(127)`, int8(127)},
+		{`int16("300")`, int16(300)},
+		{`int32(5.9)`, int32(5)},
+		{`int64(-5.9)`, int64(-5)},
+		{`uint(5)`, uint(5)},
+		{`uint8(255)`, uint8(255)},
+		{`uint16("65535")`, uint16(65535)},
+		{`uint32(42.7)`, uint32(42)},
+		{`uint64(42)`, uint64(42)},
+		{`float32(1.5)`, float32(1.5)},
+		{`float32("2.5")`, float32(2.5)},
+		{`float64(5)`, 5.0},
 		{`string(5)`, "5"},
 		{`string(5.5)`, "5.5"},
 		{`string("5.5")`, "5.5"},
@@ -375,6 +388,18 @@ func TestBuiltin_errors(t *testing.T) {
 		{`int(1, 2)`, `invalid number of arguments (expected 1, got 2)`},
 		{`float()`, `invalid number of arguments (expected 1, got 0)`},
 		{`float(1, 2)`, `invalid number of arguments (expected 1, got 2)`},
+		{`int8()`, `invalid number of arguments (expected 1, got 0)`},
+		{`uint64(1, 2)`, `invalid number of arguments (expected 1, got 2)`},
+		{`int16([1])`, `invalid argument for int16 (type []interface {})`},
+		{`int8(128)`, `128 overflows int8`},
+		{`int8(-129)`, `-129 overflows int8`},
+		{`uint8(-1)`, `-1 overflows uint8`},
+		{`uint16(70000)`, `70000 overflows uint16`},
+		{`int32(1e10)`, `1e+10 overflows int32`},
+		{`uint(-0.5 - 1)`, `-1.5 overflows uint`},
+		{`float32(1e300)`, `1e+300 overflows float32`},
+		{`uint8("256")`, `invalid operation: uint8(256)`},
+		{`int64("abc")`, `invalid operation: int64(abc)`},
 		{`string(1, 2)`, `too many arguments to call string`},
 		{`trim()`, `not enough arguments to call trim`},
 		{`max()`, `not enough arguments to call max`},
@@ -1143,5 +1168,48 @@ func TestReverseRemainingBudget(t *testing.T) {
 		if err == nil || errors.Is(err, budget.ErrExceeded) {
 			t.Errorf("invalid arguments %v: %v", args, err)
 		}
+	}
+}
+
+func TestBuiltin_number_conversions_from_env(t *testing.T) {
+	env := map[string]any{
+		"u64": uint64(300),
+		"i64": int64(-5),
+		"f32": float32(2.5),
+		"big": uint64(math.MaxUint64),
+		"any": any(int8(7)),
+	}
+	tests := []struct {
+		input string
+		want  any
+	}{
+		{`uint16(u64)`, uint16(300)},
+		{`int32(i64)`, int32(-5)},
+		{`float64(f32)`, 2.5},
+		{`int(int8(any))`, 7},
+		{`uint64(big)`, uint64(math.MaxUint64)},
+	}
+	for _, test := range tests {
+		t.Run(test.input, func(t *testing.T) {
+			out, err := expr.Eval(test.input, env)
+			require.NoError(t, err)
+			assert.Equal(t, test.want, out)
+		})
+	}
+
+	errorTests := []struct {
+		input string
+		err   string
+	}{
+		{`uint8(u64)`, `300 overflows uint8`},
+		{`uint(i64)`, `-5 overflows uint`},
+		{`int64(big)`, `18446744073709551615 overflows int64`},
+	}
+	for _, test := range errorTests {
+		t.Run(test.input, func(t *testing.T) {
+			_, err := expr.Eval(test.input, env)
+			require.Error(t, err)
+			assert.Contains(t, err.Error(), test.err)
+		})
 	}
 }

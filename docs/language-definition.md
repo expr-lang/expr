@@ -959,6 +959,33 @@ Returns the float value of a number or a string.
 float("123.45") == 123.45
 ```
 
+### int8(v), int16(v), int32(v), int64(v) {#intN}
+
+Converts a number or a string to an integer of the given size. Fractions are
+dropped, and a value that does not fit is an error.
+
+```expr
+int8(-100) == -100
+int64("123") == 123
+```
+
+### uint(v), uint8(v), uint16(v), uint32(v), uint64(v) {#uintN}
+
+Converts a number or a string to an unsigned integer of the given size. A
+negative value or a value that does not fit is an error.
+
+```expr
+uint8(255) == 255
+```
+
+### float32(v), float64(v) {#floatN}
+
+Converts a number or a string to a float of the given size.
+
+```expr
+float32("1.5") == 1.5
+```
+
 ### string(v) {#string}
 
 Converts the given value `v` into a string representation.

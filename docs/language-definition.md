@@ -362,6 +362,23 @@ filter(posts, {
 
 :::
 
+## Built-in Function Names
+
+Built-in functions such as `count`, `len`, `map`, and `filter` can share a name with an
+environment variable.
+
+When the environment is passed to the compiler with `expr.Env`, environment variables and functions
+take precedence. If the environment contains a variable named `count`, `count > 0` compares that
+variable, and the built-in `count` is not available under that name.
+
+Without `expr.Env`, the compiler does not know which names the environment will have, so `count`
+refers to the built-in function. Then `count > 0` fails type checking even if the environment passed
+to `expr.Run` contains `count`. Use `$env.count` to read the environment value explicitly, or
+disable the conflicting built-in with
+[`expr.DisableBuiltin("count")`](https://pkg.go.dev/github.com/expr-lang/expr#DisableBuiltin). Use
+[`expr.DisableAllBuiltins()`](https://pkg.go.dev/github.com/expr-lang/expr#DisableAllBuiltins) when
+all function names should be left for the environment.
+
 ## String Functions
 
 ### trim(str[, chars]) {#trim}

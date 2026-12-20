@@ -193,13 +193,25 @@ func TestStructField_nilEmbeddedPointer(t *testing.T) {
 }
 
 type namedMapKey string
+type namedInt64MapKey int64
 
 func TestIn_namedMapKey(t *testing.T) {
 	m := map[namedMapKey]bool{"x": true, "\x01": true}
-	if !In("x", m) {
-		t.Fatal("expected a string key to match its named map key type")
-	}
-	if In(1, m) {
-		t.Fatal("did not expect an incompatible key type to match")
-	}
+	require.True(t, In("x", m))
+	require.False(t, In("y", m))
+	require.True(t, In(namedMapKey("x"), map[string]bool{"x": true}))
+
+	mInt64 := map[namedInt64MapKey]bool{1: true}
+	require.True(t, In(int64(1), mInt64))
+	require.False(t, In(int64(2), mInt64))
+
+	require.Panics(t, func() { In(1, m) })
+	require.Panics(t, func() { In(1, map[int64]bool{1: true}) })
+	require.Panics(t, func() { In(1, map[uint8]bool{1: true}) })
+	require.Panics(t, func() { In(1, map[float64]bool{1: true}) })
+	require.Panics(t, func() { In(1, mInt64) })
+	require.Panics(t, func() { In(int64(1), map[int]bool{1: true}) })
+	require.Panics(t, func() {
+		In(struct{ A int }{1}, map[struct{ B string }]bool{{B: "x"}: true})
+	})
 }

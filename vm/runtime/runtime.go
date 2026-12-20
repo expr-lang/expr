@@ -336,10 +336,7 @@ func In(needle any, array any) bool {
 		} else {
 			key := reflect.ValueOf(needle)
 			mapKeyType := v.Type().Key()
-			if !key.Type().AssignableTo(mapKeyType) {
-				if key.Kind() != mapKeyType.Kind() || !key.Type().ConvertibleTo(mapKeyType) {
-					return false
-				}
+			if !key.Type().AssignableTo(mapKeyType) && key.Kind() == mapKeyType.Kind() && key.Type().ConvertibleTo(mapKeyType) {
 				key = key.Convert(mapKeyType)
 			}
 			value = v.MapIndex(key)

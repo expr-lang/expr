@@ -3238,3 +3238,34 @@ func TestBytesLiteral_errors(t *testing.T) {
 		})
 	}
 }
+
+func TestIn_mapKeyTypes(t *testing.T) {
+	type Key string
+	type Int64Key int64
+
+	out, err := expr.Eval(`"x" in m`, map[string]any{"m": map[Key]bool{"x": true}})
+	require.NoError(t, err)
+	assert.Equal(t, true, out)
+
+	out, err = expr.Eval(`"y" in m`, map[string]any{"m": map[Key]bool{"x": true}})
+	require.NoError(t, err)
+	assert.Equal(t, false, out)
+
+	out, err = expr.Eval(`k in m`, map[string]any{"k": int64(1), "m": map[Int64Key]bool{1: true}})
+	require.NoError(t, err)
+	assert.Equal(t, true, out)
+
+	mismatchEnvs := []map[string]any{
+		{"k": 1, "m": map[int64]bool{1: true}},
+		{"k": 1, "m": map[uint8]bool{1: true}},
+		{"k": 1, "m": map[float64]bool{1: true}},
+		{"k": 1, "m": map[Int64Key]bool{1: true}},
+		{"k": int64(1), "m": map[int]bool{1: true}},
+		{"k": 1, "m": map[Key]bool{"\x01": true}},
+	}
+	for _, env := range mismatchEnvs {
+		_, err := expr.Eval(`k in m`, env)
+		require.Error(t, err)
+		assert.Contains(t, err.Error(), "is not assignable to type")
+	}
+}

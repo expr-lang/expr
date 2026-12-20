@@ -142,6 +142,11 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 			a := vm.pop()
 			vm.push(runtime.Fetch(a, b))
 
+		case OpFetchNil:
+			b := vm.pop()
+			a := vm.pop()
+			vm.push(runtime.FetchNil(a, b))
+
 		case OpFetchField:
 			a := vm.pop()
 			vm.push(runtime.FetchField(a, program.Constants[arg].(*runtime.Field)))

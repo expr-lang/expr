@@ -86,21 +86,22 @@ func Compile(tree *parser.Tree, config *conf.Config) (program *Program, err erro
 }
 
 type compiler struct {
-	config         *conf.Config
-	ntCache        *Cache
-	locations      []file.Location
-	bytecode       []Opcode
-	variables      int
-	scopes         []scope
-	constants      []any
-	constantsIndex map[any]int
-	functions      []Function
-	functionsIndex map[string]int
-	debugInfo      map[string]string
-	nodes          []ast.Node
-	spans          []*Span
-	chains         [][]int
-	arguments      []int
+	config            *conf.Config
+	ntCache           *Cache
+	locations         []file.Location
+	bytecode          []Opcode
+	variables         int
+	scopes            []scope
+	constants         []any
+	constantsIndex    map[any]int
+	functions         []Function
+	functionsIndex    map[string]int
+	debugInfo         map[string]string
+	nodes             []ast.Node
+	spans             []*Span
+	chains            [][]int
+	arguments         []int
+	optionalReceivers []ast.Node
 }
 
 type scope struct {
@@ -650,6 +651,34 @@ func (c *compiler) equalBinaryNode(node *ast.BinaryNode) {
 	}
 }
 
+// optionalReceiver reports whether node is the receiver of an optional
+// member or slice access, as in posts[10]?.Title or matrix[10]?.[0:1].
+// The parent check is not enough when field grouping compiles a nested
+// access such as posts[10]?.Author.Name from the outer field node.
+func (c *compiler) optionalReceiver(node ast.Node) bool {
+	if n := len(c.optionalReceivers); n > 0 && c.optionalReceivers[n-1] == node {
+		return true
+	}
+	parent := c.nodeParent()
+	if member, ok := parent.(*ast.MemberNode); ok {
+		return member.Optional && member.Node == node
+	}
+	if slice, ok := parent.(*ast.SliceNode); ok {
+		return slice.Optional && slice.Node == node
+	}
+	return false
+}
+
+func (c *compiler) compileReceiver(node ast.Node, optional bool) {
+	if optional {
+		c.optionalReceivers = append(c.optionalReceivers, node)
+		defer func() {
+			c.optionalReceivers = c.optionalReceivers[:len(c.optionalReceivers)-1]
+		}()
+	}
+	c.compile(node)
+}
+
 func isSimpleType(node ast.Node) bool {
 	if node == nil {
 		return false
@@ -690,7 +719,11 @@ func (c *compiler) MemberNode(node *ast.MemberNode) {
 	}
 
 	if ok, index, name := checker.MethodIndex(c.ntCache, env, node); ok {
-		c.compile(node.Node)
+		c.compileReceiver(node.Node, node.Optional)
+		if node.Optional && len(c.chains) > 0 {
+			ph := c.emit(OpJumpIfNil, placeholder)
+			c.chains[len(c.chains)-1] = append(c.chains[len(c.chains)-1], ph)
+		}
 		c.emit(OpMethod, c.addConstant(&runtime.Method{
 			Name:  name,
 			Index: index,
@@ -732,7 +765,7 @@ func (c *compiler) MemberNode(node *ast.MemberNode) {
 		}
 	}
 
-	c.compile(base)
+	c.compileReceiver(base, node.Optional)
 	// If the field is optional, we need to jump over the fetch operation.
 	// If no ChainNode (none c.chains) is used, do not compile the optional fetch.
 	if node.Optional && len(c.chains) > 0 {
@@ -754,7 +787,11 @@ func (c *compiler) MemberNode(node *ast.MemberNode) {
 		if deref {
 			c.derefInNeeded(node.Property)
 		}
-		c.emit(OpFetch)
+		if !node.Optional && c.optionalReceiver(node) {
+			c.emit(OpFetchNil)
+		} else {
+			c.emit(OpFetch)
+		}
 	} else {
 		c.emitLocation(node.Location(), op, c.addConstant(
 			&runtime.Field{Index: index, Path: path},
@@ -763,7 +800,7 @@ func (c *compiler) MemberNode(node *ast.MemberNode) {
 }
 
 func (c *compiler) SliceNode(node *ast.SliceNode) {
-	c.compile(node.Node)
+	c.compileReceiver(node.Node, node.Optional)
 	// If the slice is optional, we need to jump over the slice operation.
 	// If no ChainNode (none c.chains) is used, do not compile the optional slice.
 	if node.Optional && len(c.chains) > 0 {
@@ -830,8 +867,45 @@ func (c *compiler) CallNode(node *ast.CallNode) {
 			}
 		}
 	}
-	c.compile(node.Callee)
 
+	if member, ok := node.Callee.(*ast.MemberNode); ok && member.Method && member.Optional && len(c.chains) > 0 {
+		c.compileReceiver(member.Node, true)
+		notNil := c.emit(OpJumpIfNotNil, placeholder)
+		c.emit(OpPop)
+		for range node.Arguments {
+			c.emit(OpPop)
+		}
+		c.emit(OpNil)
+		end := c.emit(OpJump, placeholder)
+		c.chains[len(c.chains)-1] = append(c.chains[len(c.chains)-1], end)
+		c.patchJump(notNil)
+		c.compileMethod(member)
+		c.emitCall(node)
+		return
+	}
+
+	c.compile(node.Callee)
+	c.emitCall(node)
+}
+
+func (c *compiler) compileMethod(node *ast.MemberNode) {
+	var env Nature
+	if c.config != nil {
+		env = c.config.Env
+	}
+	if ok, index, name := checker.MethodIndex(c.ntCache, env, node); ok {
+		c.emit(OpMethod, c.addConstant(&runtime.Method{
+			Name:  name,
+			Index: index,
+		}))
+		return
+	}
+	c.compile(node.Property)
+	c.derefInNeeded(node.Property)
+	c.emit(OpFetch)
+}
+
+func (c *compiler) emitCall(node *ast.CallNode) {
 	if c.config != nil {
 		isMethod, _, _ := checker.MethodIndex(c.ntCache, c.config.Env, node.Callee)
 		if index, ok := checker.TypedFuncIndex(node.Callee.Type(), isMethod); ok {
@@ -1016,7 +1090,7 @@ func (c *compiler) BuiltinNode(node *ast.BuiltinNode) {
 			c.patchJump(noop)
 			c.emit(OpPop)
 		})
-		if node.Throws {
+		if node.Throws && !c.optionalReceiver(node) {
 			c.emit(OpPush, c.addConstant(fmt.Errorf("reflect: slice index out of range")))
 			c.emit(OpThrow)
 		} else {
@@ -1063,7 +1137,7 @@ func (c *compiler) BuiltinNode(node *ast.BuiltinNode) {
 			c.patchJump(noop)
 			c.emit(OpPop)
 		})
-		if node.Throws {
+		if node.Throws && !c.optionalReceiver(node) {
 			c.emit(OpPush, c.addConstant(fmt.Errorf("reflect: slice index out of range")))
 			c.emit(OpThrow)
 		} else {

@@ -868,41 +868,35 @@ func (c *compiler) CallNode(node *ast.CallNode) {
 		}
 	}
 
-	if member, ok := node.Callee.(*ast.MemberNode); ok && member.Method && member.Optional && len(c.chains) > 0 {
-		c.compileReceiver(member.Node, true)
-		notNil := c.emit(OpJumpIfNotNil, placeholder)
-		c.emit(OpPop)
-		for range node.Arguments {
-			c.emit(OpPop)
-		}
-		c.emit(OpNil)
-		end := c.emit(OpJump, placeholder)
-		c.chains[len(c.chains)-1] = append(c.chains[len(c.chains)-1], end)
-		c.patchJump(notNil)
-		c.compileMethod(member)
+	if len(c.chains) == 0 || len(node.Arguments) == 0 {
+		c.compile(node.Callee)
 		c.emitCall(node)
 		return
 	}
 
+	chain := len(c.chains) - 1
+	start := len(c.chains[chain])
 	c.compile(node.Callee)
 	c.emitCall(node)
-}
 
-func (c *compiler) compileMethod(node *ast.MemberNode) {
-	var env Nature
-	if c.config != nil {
-		env = c.config.Env
-	}
-	if ok, index, name := checker.MethodIndex(c.ntCache, env, node); ok {
-		c.emit(OpMethod, c.addConstant(&runtime.Method{
-			Name:  name,
-			Index: index,
-		}))
+	jumps := append([]int(nil), c.chains[chain][start:]...)
+	if len(jumps) == 0 {
 		return
 	}
-	c.compile(node.Property)
-	c.derefInNeeded(node.Property)
-	c.emit(OpFetch)
+	c.chains[chain] = c.chains[chain][:start]
+	called := c.emit(OpJump, placeholder)
+	for _, ph := range jumps {
+		c.patchJump(ph)
+	}
+	// Short-circuit left a nil on the stack; drop it and this call's arguments.
+	// Nested calls already cleaned their own arguments and re-emitted OpJump.
+	c.emit(OpPop)
+	for range node.Arguments {
+		c.emit(OpPop)
+	}
+	c.emit(OpNil)
+	c.chains[chain] = append(c.chains[chain], c.emit(OpJump, placeholder))
+	c.patchJump(called)
 }
 
 func (c *compiler) emitCall(node *ast.CallNode) {

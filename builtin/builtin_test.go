@@ -1033,6 +1033,53 @@ func TestBuiltin_numerical_recursion(t *testing.T) {
 	}
 }
 
+func TestBuiltin_min_max_nested_empty(t *testing.T) {
+	tests := []struct {
+		name     string
+		arg      any
+		wantMin  any
+		wantMax  any
+		wantFail bool
+	}{
+		{"empty first", [][]int{{}, {3, 1, 2}}, 1, 3, false},
+		{"empty last", [][]int{{3, 1, 2}, {}}, 1, 3, false},
+		{"empty float64", [][]float64{{}, {2.5, 1.5}}, 1.5, 2.5, false},
+		{"single empty", [][]int{{}}, nil, nil, false},
+		{"all empty", [][]int{{}, {}}, nil, nil, false},
+		{"nil inner slice", [][]int{nil, {2, 1}}, 1, 2, false},
+		{"empty any", [][]any{{}, {2, 1}}, 1, 2, false},
+		{"array of slices", [2][]int{{}, {3, 1}}, 1, 3, false},
+		{"deeply nested", [][][]int{{{}}, {{4, 2}}}, 2, 4, false},
+		{"deeply nested all empty", [][][]int{{{}}, {{}}}, nil, nil, false},
+		{"any with empty", []any{[]int{}, []int{3, 1, 2}}, 1, 3, false},
+		{"any all empty", []any{[]int{}, []int{}}, nil, nil, false},
+		{"nil in array", [1]any{nil}, nil, nil, true},
+		{"nil in slice", []any{nil}, nil, nil, true},
+		{"nil after empty", [2]any{[]int{}, nil}, nil, nil, true},
+		{"nil in nested slice", [][]any{{}, {nil}}, nil, nil, true},
+	}
+
+	for _, test := range tests {
+		for _, fn := range []string{"min", "max"} {
+			t.Run(fn+"/"+test.name, func(t *testing.T) {
+				env := map[string]any{"x": test.arg}
+				got, err := expr.Eval(fn+"(x)", env)
+				if test.wantFail {
+					require.Error(t, err)
+					assert.Contains(t, err.Error(), "invalid argument for "+fn+" (type <nil>)")
+					return
+				}
+				require.NoError(t, err)
+				want := test.wantMin
+				if fn == "max" {
+					want = test.wantMax
+				}
+				assert.Equal(t, want, got)
+			})
+		}
+	}
+}
+
 func TestBuiltin_recursion_custom_max_depth(t *testing.T) {
 	originalMaxDepth := builtin.MaxDepth
 	defer func() {

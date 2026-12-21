@@ -317,9 +317,18 @@ func minMax(name string, fn func(any, any) bool, depth int, args ...any) (any, e
 		case reflect.Array, reflect.Slice:
 			size := rv.Len()
 			for i := 0; i < size; i++ {
-				elemVal, err := minMax(name, fn, depth+1, rv.Index(i).Interface())
+				elem := rv.Index(i).Interface()
+				elemVal, err := minMax(name, fn, depth+1, elem)
 				if err != nil {
 					return nil, err
+				}
+				if elemVal == nil {
+					// An empty nested slice or array has no min/max, so skip it
+					// just like the []any fast path does. A nil element is
+					// not a slice and is still rejected below.
+					if k := reflect.ValueOf(elem).Kind(); k == reflect.Slice || k == reflect.Array {
+						continue
+					}
 				}
 				switch elemVal.(type) {
 				case int, int8, int16, int32, int64,

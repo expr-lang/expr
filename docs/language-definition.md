@@ -234,6 +234,11 @@ Is equivalent to:
 author.User != nil ? author.User.Name : nil
 ```
 
+When `?.` follows an index, an out-of-range index returns `nil` instead of
+an error. For example, `array[i]?.field` is `nil` if `i` is out of range.
+`array?.[i]` still requires a valid index when the array is not `nil`.
+`array[i]` and `array[i].field` still raise an error for an out-of-range index.
+
 #### Nil coalescing
 
 The `??` operator can be used to return the left-hand side if it is not `nil`,

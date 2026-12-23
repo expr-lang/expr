@@ -17,6 +17,7 @@ import (
 	"github.com/expr-lang/expr/conf"
 	"github.com/expr-lang/expr/optimizer"
 	"github.com/expr-lang/expr/parser"
+	"github.com/expr-lang/expr/vm/runtime"
 )
 
 func TestOptimize(t *testing.T) {
@@ -125,25 +126,10 @@ func TestOptimize_in_range(t *testing.T) {
 	err = optimizer.Optimize(&tree.Node, nil)
 	require.NoError(t, err)
 
-	left := &ast.IdentifierNode{
-		Value: "age",
-	}
 	expected := &ast.BinaryNode{
-		Operator: "and",
-		Left: &ast.BinaryNode{
-			Operator: ">=",
-			Left:     left,
-			Right: &ast.IntegerNode{
-				Value: 18,
-			},
-		},
-		Right: &ast.BinaryNode{
-			Operator: "<=",
-			Left:     left,
-			Right: &ast.IntegerNode{
-				Value: 31,
-			},
-		},
+		Operator: "in",
+		Left:     &ast.IdentifierNode{Value: "age"},
+		Right:    &ast.ConstantNode{Value: runtime.IntRange{Min: 18, Max: 31}},
 	}
 
 	assert.Equal(t, ast.Dump(expected), ast.Dump(tree.Node))
@@ -153,6 +139,80 @@ func TestOptimize_in_range_with_floats(t *testing.T) {
 	out, err := expr.Eval(`f in 1..3`, map[string]any{"f": 1.5})
 	require.NoError(t, err)
 	assert.Equal(t, false, out)
+}
+
+func TestOptimize_in_range_evaluates_left_once(t *testing.T) {
+	for _, code := range []string{
+		`next() in 1..1`,
+		`next() + 1 in 2..2`,
+		`next() in 1..1000000000`,
+	} {
+		t.Run(code, func(t *testing.T) {
+			calls := 0
+			env := map[string]any{
+				"next": func() int { calls++; return calls },
+			}
+			program, err := expr.Compile(code, expr.Env(env))
+			require.NoError(t, err)
+
+			out, err := expr.Run(program, env)
+			require.NoError(t, err)
+			assert.Equal(t, true, out)
+			assert.Equal(t, 1, calls)
+		})
+	}
+}
+
+func TestOptimize_in_range_same_as_unoptimized(t *testing.T) {
+	type node struct {
+		ID   int
+		Next *node
+	}
+	type env struct {
+		Ints  []int
+		Empty []int
+		Node  *node
+		Cond  bool
+		X     any
+	}
+
+	tests := []struct {
+		code string
+		x    any
+		want bool
+	}{
+		{code: `Ints[0] in 1..3`, want: true},
+		{code: `Ints[0] in 2..3`, want: false},
+		{code: `Ints[0] in 3..1`, want: false},
+		// Typed as int, but nil at run time.
+		{code: `first(Empty) in 1..3`, want: false},
+		{code: `first(Empty) not in 1..3`, want: true},
+		{code: `findIndex(Ints, # > 10) in 0..2`, want: false},
+		{code: `Node?.Next?.ID in 0..3`, want: false},
+		{code: `let v = last(Empty); v in 0..3`, want: false},
+		// Typed as int, but something else at run time.
+		{code: `max(1, 1.5) in 1..3`, want: false},
+		{code: `max(1, 2.0) in 1..3`, want: true},
+		{code: `(Cond ? 1 : X) in 1..3`, x: 1.5, want: false},
+		{code: `(Cond ? 1 : X) in 1..3`, x: float32(2), want: true},
+		{code: `(Cond ? 1 : X) in 1..3`, x: int64(3), want: true},
+		{code: `(Cond ? 1 : X) in 1..3`, x: uint8(4), want: false},
+		{code: `(Cond ? 1 : X) in 1..3`, x: "1", want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%s with %T", tt.code, tt.x), func(t *testing.T) {
+			e := env{Ints: []int{1, 5}, Node: &node{ID: 1}, X: tt.x}
+			for _, optimize := range []bool{false, true} {
+				program, err := expr.Compile(tt.code, expr.Env(env{}), expr.Optimize(optimize))
+				require.NoError(t, err)
+
+				out, err := expr.Run(program, e)
+				require.NoError(t, err, "optimize=%v", optimize)
+				assert.Equal(t, tt.want, out, "optimize=%v", optimize)
+			}
+		})
+	}
 }
 
 func TestOptimize_const_expr(t *testing.T) {

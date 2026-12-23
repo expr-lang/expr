@@ -310,9 +310,30 @@ func Slice(array, from, to any) any {
 	panic(fmt.Sprintf("cannot slice %v", from))
 }
 
+// IntRange holds the bounds of a constant range, for "in" to check without
+// allocating the range.
+type IntRange struct {
+	Min, Max int
+}
+
+// contains reports whether the range has an element equal to v.
+func (r IntRange) contains(v any) bool {
+	switch v.(type) {
+	case int, int8, int16, int32, int64,
+		uint, uint8, uint16, uint32, uint64,
+		float32, float64:
+		n := ToInt(v)
+		return r.Min <= n && n <= r.Max && Equal(n, v)
+	}
+	return false
+}
+
 func In(needle any, array any) bool {
 	if array == nil {
 		return false
+	}
+	if r, ok := array.(IntRange); ok {
+		return r.contains(needle)
 	}
 	v := reflect.ValueOf(array)
 

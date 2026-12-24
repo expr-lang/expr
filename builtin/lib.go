@@ -237,7 +237,7 @@ func String(arg any) any {
 	return fmt.Sprintf("%v", arg)
 }
 
-func minMax(name string, fn func(any, any) bool, depth int, args ...any) (any, error) {
+func minMax(name string, fn func(any, any) bool, depth int, s *sizer, args ...any) (any, error) {
 	if depth > MaxDepth {
 		return nil, ErrorMaxDepth
 	}
@@ -246,6 +246,9 @@ func minMax(name string, fn func(any, any) bool, depth int, args ...any) (any, e
 		// Fast paths for common typed slices - avoid reflection and allocations
 		switch arr := arg.(type) {
 		case []int:
+			if err := s.visit(uint(len(arr))); err != nil {
+				return nil, err
+			}
 			if len(arr) == 0 {
 				continue
 			}
@@ -260,6 +263,9 @@ func minMax(name string, fn func(any, any) bool, depth int, args ...any) (any, e
 			}
 			continue
 		case []float64:
+			if err := s.visit(uint(len(arr))); err != nil {
+				return nil, err
+			}
 			if len(arr) == 0 {
 				continue
 			}
@@ -276,6 +282,9 @@ func minMax(name string, fn func(any, any) bool, depth int, args ...any) (any, e
 		case []any:
 			// Fast path for []any with simple numeric types
 			for _, elem := range arr {
+				if err := s.visit(1); err != nil {
+					return nil, err
+				}
 				switch e := elem.(type) {
 				case int, int8, int16, int32, int64,
 					uint, uint8, uint16, uint32, uint64,
@@ -285,7 +294,7 @@ func minMax(name string, fn func(any, any) bool, depth int, args ...any) (any, e
 					}
 				case []int, []float64, []any:
 					// Nested array - recurse
-					nested, err := minMax(name, fn, depth+1, e)
+					nested, err := minMax(name, fn, depth+1, s, e)
 					if err != nil {
 						return nil, err
 					}
@@ -296,7 +305,7 @@ func minMax(name string, fn func(any, any) bool, depth int, args ...any) (any, e
 					// Could be another slice type, use reflection
 					rv := reflect.ValueOf(e)
 					if rv.Kind() == reflect.Slice || rv.Kind() == reflect.Array {
-						nested, err := minMax(name, fn, depth+1, e)
+						nested, err := minMax(name, fn, depth+1, s, e)
 						if err != nil {
 							return nil, err
 						}
@@ -317,7 +326,10 @@ func minMax(name string, fn func(any, any) bool, depth int, args ...any) (any, e
 		case reflect.Array, reflect.Slice:
 			size := rv.Len()
 			for i := 0; i < size; i++ {
-				elemVal, err := minMax(name, fn, depth+1, rv.Index(i).Interface())
+				if err := s.visit(1); err != nil {
+					return nil, err
+				}
+				elemVal, err := minMax(name, fn, depth+1, s, rv.Index(i).Interface())
 				if err != nil {
 					return nil, err
 				}
@@ -335,11 +347,17 @@ func minMax(name string, fn func(any, any) bool, depth int, args ...any) (any, e
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
 			reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64,
 			reflect.Float32, reflect.Float64:
+			if err := s.visit(1); err != nil {
+				return nil, err
+			}
 			elemVal := rv.Interface()
 			if val == nil || fn(val, elemVal) {
 				val = elemVal
 			}
 		default:
+			if err := s.visit(1); err != nil {
+				return nil, err
+			}
 			if len(args) == 1 {
 				return args[0], nil
 			}
@@ -349,7 +367,7 @@ func minMax(name string, fn func(any, any) bool, depth int, args ...any) (any, e
 	return val, nil
 }
 
-func mean(depth int, args ...any) (int, float64, error) {
+func mean(depth int, s *sizer, args ...any) (int, float64, error) {
 	if depth > MaxDepth {
 		return 0, 0, ErrorMaxDepth
 	}
@@ -360,12 +378,18 @@ func mean(depth int, args ...any) (int, float64, error) {
 		// Fast paths for common typed slices - avoid reflection and allocations
 		switch arr := arg.(type) {
 		case []int:
+			if err := s.visit(uint(len(arr))); err != nil {
+				return 0, 0, err
+			}
 			for _, v := range arr {
 				total += float64(v)
 			}
 			count += len(arr)
 			continue
 		case []float64:
+			if err := s.visit(uint(len(arr))); err != nil {
+				return 0, 0, err
+			}
 			for _, v := range arr {
 				total += v
 			}
@@ -374,6 +398,9 @@ func mean(depth int, args ...any) (int, float64, error) {
 		case []any:
 			// Fast path for []any - single pass without recursive calls for flat arrays
 			for _, elem := range arr {
+				if err := s.visit(1); err != nil {
+					return 0, 0, err
+				}
 				switch e := elem.(type) {
 				case int:
 					total += float64(e)
@@ -383,7 +410,7 @@ func mean(depth int, args ...any) (int, float64, error) {
 					count++
 				case []int, []float64, []any:
 					// Nested array - recurse
-					nestedCount, nestedSum, err := mean(depth+1, e)
+					nestedCount, nestedSum, err := mean(depth+1, s, e)
 					if err != nil {
 						return 0, 0, err
 					}
@@ -403,7 +430,7 @@ func mean(depth int, args ...any) (int, float64, error) {
 						total += rv.Float()
 						count++
 					case reflect.Slice, reflect.Array:
-						nestedCount, nestedSum, err := mean(depth+1, e)
+						nestedCount, nestedSum, err := mean(depth+1, s, e)
 						if err != nil {
 							return 0, 0, err
 						}
@@ -423,7 +450,10 @@ func mean(depth int, args ...any) (int, float64, error) {
 		case reflect.Array, reflect.Slice:
 			size := rv.Len()
 			for i := 0; i < size; i++ {
-				elemCount, elemSum, err := mean(depth+1, rv.Index(i).Interface())
+				if err := s.visit(1); err != nil {
+					return 0, 0, err
+				}
+				elemCount, elemSum, err := mean(depth+1, s, rv.Index(i).Interface())
 				if err != nil {
 					return 0, 0, err
 				}
@@ -431,12 +461,21 @@ func mean(depth int, args ...any) (int, float64, error) {
 				count += elemCount
 			}
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+			if err := s.visit(1); err != nil {
+				return 0, 0, err
+			}
 			total += float64(rv.Int())
 			count++
 		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+			if err := s.visit(1); err != nil {
+				return 0, 0, err
+			}
 			total += float64(rv.Uint())
 			count++
 		case reflect.Float32, reflect.Float64:
+			if err := s.visit(1); err != nil {
+				return 0, 0, err
+			}
 			total += rv.Float()
 			count++
 		default:
@@ -446,56 +485,63 @@ func mean(depth int, args ...any) (int, float64, error) {
 	return count, total, nil
 }
 
-func median(depth int, args ...any) ([]float64, error) {
+// median appends every number in args and in the arrays nested in them to
+// values, counting each visited element against the budget in s, so a shared
+// array referenced many times cannot expand past the budget.
+func median(depth int, s *sizer, values *[]float64, args ...any) error {
 	if depth > MaxDepth {
-		return nil, ErrorMaxDepth
+		return ErrorMaxDepth
 	}
-	var values []float64
 
 	for _, arg := range args {
 		// Fast paths for common typed slices - avoid reflection and allocations
 		switch arr := arg.(type) {
 		case []int:
+			if err := s.visit(uint(len(arr))); err != nil {
+				return err
+			}
 			for _, v := range arr {
-				values = append(values, float64(v))
+				*values = append(*values, float64(v))
 			}
 			continue
 		case []float64:
-			values = append(values, arr...)
+			if err := s.visit(uint(len(arr))); err != nil {
+				return err
+			}
+			*values = append(*values, arr...)
 			continue
 		case []any:
 			// Fast path for []any - single pass without recursive calls for flat arrays
 			for _, elem := range arr {
+				if err := s.visit(1); err != nil {
+					return err
+				}
 				switch e := elem.(type) {
 				case int:
-					values = append(values, float64(e))
+					*values = append(*values, float64(e))
 				case float64:
-					values = append(values, e)
+					*values = append(*values, e)
 				case []int, []float64, []any:
 					// Nested array - recurse
-					elems, err := median(depth+1, e)
-					if err != nil {
-						return nil, err
+					if err := median(depth+1, s, values, e); err != nil {
+						return err
 					}
-					values = append(values, elems...)
 				default:
 					// Other numeric types or slices - use reflection
 					rv := reflect.ValueOf(e)
 					switch rv.Kind() {
 					case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-						values = append(values, float64(rv.Int()))
+						*values = append(*values, float64(rv.Int()))
 					case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-						values = append(values, float64(rv.Uint()))
+						*values = append(*values, float64(rv.Uint()))
 					case reflect.Float32, reflect.Float64:
-						values = append(values, rv.Float())
+						*values = append(*values, rv.Float())
 					case reflect.Slice, reflect.Array:
-						elems, err := median(depth+1, e)
-						if err != nil {
-							return nil, err
+						if err := median(depth+1, s, values, e); err != nil {
+							return err
 						}
-						values = append(values, elems...)
 					default:
-						return nil, fmt.Errorf("invalid argument for median (type %T)", e)
+						return fmt.Errorf("invalid argument for median (type %T)", e)
 					}
 				}
 			}
@@ -508,23 +554,33 @@ func median(depth int, args ...any) ([]float64, error) {
 		case reflect.Array, reflect.Slice:
 			size := rv.Len()
 			for i := 0; i < size; i++ {
-				elems, err := median(depth+1, rv.Index(i).Interface())
-				if err != nil {
-					return nil, err
+				if err := s.visit(1); err != nil {
+					return err
 				}
-				values = append(values, elems...)
+				if err := median(depth+1, s, values, rv.Index(i).Interface()); err != nil {
+					return err
+				}
 			}
 		case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-			values = append(values, float64(rv.Int()))
+			if err := s.visit(1); err != nil {
+				return err
+			}
+			*values = append(*values, float64(rv.Int()))
 		case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-			values = append(values, float64(rv.Uint()))
+			if err := s.visit(1); err != nil {
+				return err
+			}
+			*values = append(*values, float64(rv.Uint()))
 		case reflect.Float32, reflect.Float64:
-			values = append(values, rv.Float())
+			if err := s.visit(1); err != nil {
+				return err
+			}
+			*values = append(*values, rv.Float())
 		default:
-			return nil, fmt.Errorf("invalid argument for median (type %T)", arg)
+			return fmt.Errorf("invalid argument for median (type %T)", arg)
 		}
 	}
-	return values, nil
+	return nil
 }
 
 // flatten appends the values of arg and of the arrays nested in it to ret.

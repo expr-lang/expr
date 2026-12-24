@@ -147,7 +147,7 @@ func sharedArrayLets(leaf string, n int) string {
 }
 
 func TestMemoryBudget_shared_arrays(t *testing.T) {
-	for _, fn := range []string{"toJSON", "string", "flatten"} {
+	for _, fn := range []string{"toJSON", "string", "flatten", "max", "min", "mean", "median"} {
 		for _, leaf := range []string{"1", "[]"} {
 			code := sharedArrays(fn, leaf, 40)
 			t.Run(fn+"/"+leaf, func(t *testing.T) {
@@ -211,6 +211,10 @@ func TestMemoryBudget_shared_arrays_within_budget(t *testing.T) {
 		{"toJSON", "[\n  [\n    1,\n    1\n  ],\n  [\n    1,\n    1\n  ]\n]"},
 		{"string", "[[1 1] [1 1]]"},
 		{"flatten", []any{1, 1, 1, 1}},
+		{"max", 1},
+		{"min", 1},
+		{"mean", 1.0},
+		{"median", 1.0},
 	} {
 		t.Run(tt.fn, func(t *testing.T) {
 			out, err := expr.Eval(sharedArrays(tt.fn, "1", 1), nil)

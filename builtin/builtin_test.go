@@ -113,8 +113,19 @@ func TestBuiltin_UniqNumbers(t *testing.T) {
 }
 
 func TestBuiltin(t *testing.T) {
+	type (
+		Price float64
+		Rate  float32
+		Count int32
+		Units uint16
+	)
+
 	ArrayWithNil := []any{42}
 	env := map[string]any{
+		"Price":            Price(12.5),
+		"Rate":             Rate(-1.5),
+		"Count":            Count(-3),
+		"Units":            Units(4),
 		"ArrayOfString":    []string{"foo", "bar", "baz"},
 		"ArrayOfInt":       []int{1, 2, 3},
 		"ArrayOfFloat":     []float64{1.5, 2.5, 3.5},
@@ -144,11 +155,23 @@ func TestBuiltin(t *testing.T) {
 		{`log2(0.5)`, -1.0},
 		{`ceil(5.5)`, 6.0},
 		{`ceil(5)`, 5.0},
+		{`ceil(Price)`, 13.0},
+		{`ceil(Rate)`, -1.0},
+		{`ceil(Count)`, -3.0},
+		{`ceil(Units)`, 4.0},
 		{`floor(5.5)`, 5.0},
 		{`floor(5)`, 5.0},
+		{`floor(Price)`, 12.0},
+		{`floor(Rate)`, -2.0},
+		{`floor(Count)`, -3.0},
+		{`floor(Units)`, 4.0},
 		{`round(5.5)`, 6.0},
 		{`round(5)`, 5.0},
 		{`round(5.49)`, 5.0},
+		{`round(Price)`, 13.0},
+		{`round(Rate)`, -2.0},
+		{`round(Count)`, -3.0},
+		{`round(Units)`, 4.0},
 		{`int(5.5)`, 5},
 		{`int(5)`, 5},
 		{`int("5")`, 5},

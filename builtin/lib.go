@@ -128,7 +128,7 @@ func Ceil(x any) any {
 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return Float(x)
 	}
-	panic(fmt.Sprintf("invalid argument for ceil (type %T)", x))
+	return roundNamed("ceil", math.Ceil, x)
 }
 
 func Floor(x any) any {
@@ -140,7 +140,7 @@ func Floor(x any) any {
 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return Float(x)
 	}
-	panic(fmt.Sprintf("invalid argument for floor (type %T)", x))
+	return roundNamed("floor", math.Floor, x)
 }
 
 func Round(x any) any {
@@ -152,7 +152,21 @@ func Round(x any) any {
 	case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 		return Float(x)
 	}
-	panic(fmt.Sprintf("invalid argument for round (type %T)", x))
+	return roundNamed("round", math.Round, x)
+}
+
+func roundNamed(name string, fn func(float64) float64, x any) float64 {
+	v := reflect.ValueOf(x)
+	switch v.Kind() {
+	case reflect.Float32, reflect.Float64:
+		return fn(v.Float())
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		return float64(v.Int())
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return float64(v.Uint())
+	default:
+		panic(fmt.Sprintf("invalid argument for %s (type %T)", name, x))
+	}
 }
 
 func Int(x any) any {

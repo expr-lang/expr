@@ -729,3 +729,51 @@ func TestCompile_Expect(t *testing.T) {
 		})
 	}
 }
+
+type optionalMethodReceiver struct{}
+
+func (*optionalMethodReceiver) Zero() int     { return 1 }
+func (*optionalMethodReceiver) One(x int) int { return x }
+
+func TestCompile_optional_chaining_method(t *testing.T) {
+	type env struct {
+		R *optionalMethodReceiver
+	}
+
+	t.Run("zero arguments", func(t *testing.T) {
+		program, err := expr.Compile(`R?.Zero()`, expr.Env(env{}))
+		require.NoError(t, err)
+
+		assert.Equal(t, []vm.Opcode{
+			vm.OpLoadField,
+			vm.OpJumpIfNil,
+			vm.OpMethod,
+			vm.OpCallTyped,
+			vm.OpJumpIfNotNil,
+			vm.OpPop,
+			vm.OpNil,
+		}, program.Bytecode)
+		// OpJumpIfNil skips OpMethod and OpCallTyped.
+		assert.Equal(t, 2, program.Arguments[1])
+	})
+
+	t.Run("with arguments", func(t *testing.T) {
+		program, err := expr.Compile(`R?.One(42)`, expr.Env(env{}))
+		require.NoError(t, err)
+
+		assert.Equal(t, []vm.Opcode{
+			vm.OpLoadField,
+			vm.OpJumpIfNil,
+			vm.OpMethod,
+			vm.OpStore,
+			vm.OpPush,
+			vm.OpLoadVar,
+			vm.OpCallTyped,
+			vm.OpJumpIfNotNil,
+			vm.OpPop,
+			vm.OpNil,
+		}, program.Bytecode)
+		// OpJumpIfNil skips OpMethod, OpStore, OpPush, OpLoadVar, OpCallTyped.
+		assert.Equal(t, 5, program.Arguments[1])
+	})
+}

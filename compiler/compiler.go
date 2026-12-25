@@ -691,6 +691,10 @@ func (c *compiler) MemberNode(node *ast.MemberNode) {
 
 	if ok, index, name := checker.MethodIndex(c.ntCache, env, node); ok {
 		c.compile(node.Node)
+		if node.Optional && len(c.chains) > 0 {
+			ph := c.emit(OpJumpIfNil, placeholder)
+			c.chains[len(c.chains)-1] = append(c.chains[len(c.chains)-1], ph)
+		}
 		c.emit(OpMethod, c.addConstant(&runtime.Method{
 			Name:  name,
 			Index: index,
@@ -786,6 +790,43 @@ func (c *compiler) SliceNode(node *ast.SliceNode) {
 }
 
 func (c *compiler) CallNode(node *ast.CallNode) {
+	if len(c.chains) > 0 && len(node.Arguments) > 0 && inCurrentChain(node.Callee) {
+		// Evaluate the callee before its arguments so an optional-chain
+		// short-circuit skips the arguments and leaves no values on the stack.
+		c.compile(node.Callee)
+		callee := c.addVariable("")
+		c.emit(OpStore, callee)
+		c.compileCallArguments(node)
+		c.emit(OpLoadVar, callee)
+	} else {
+		c.compileCallArguments(node)
+		if ident, ok := node.Callee.(*ast.IdentifierNode); ok {
+			if c.config != nil {
+				if fn, ok := c.config.Functions[ident.Value]; ok {
+					c.emitFunction(fn, len(node.Arguments))
+					return
+				}
+			}
+		}
+		c.compile(node.Callee)
+	}
+
+	if c.config != nil {
+		isMethod, _, _ := checker.MethodIndex(c.ntCache, c.config.Env, node.Callee)
+		if index, ok := checker.TypedFuncIndex(node.Callee.Type(), isMethod); ok {
+			c.emit(OpCallTyped, index)
+			return
+		} else if checker.IsFastFunc(node.Callee.Type(), isMethod) {
+			c.emit(OpCallFast, len(node.Arguments))
+		} else {
+			c.emit(OpCall, len(node.Arguments))
+		}
+	} else {
+		c.emit(OpCall, len(node.Arguments))
+	}
+}
+
+func (c *compiler) compileCallArguments(node *ast.CallNode) {
 	fn := node.Callee.Type()
 	if fn.Kind() == reflect.Func {
 		fnInOffset := 0
@@ -821,29 +862,22 @@ func (c *compiler) CallNode(node *ast.CallNode) {
 			c.compile(arg)
 		}
 	}
+}
 
-	if ident, ok := node.Callee.(*ast.IdentifierNode); ok {
-		if c.config != nil {
-			if fn, ok := c.config.Functions[ident.Value]; ok {
-				c.emitFunction(fn, len(node.Arguments))
-				return
-			}
-		}
-	}
-	c.compile(node.Callee)
-
-	if c.config != nil {
-		isMethod, _, _ := checker.MethodIndex(c.ntCache, c.config.Env, node.Callee)
-		if index, ok := checker.TypedFuncIndex(node.Callee.Type(), isMethod); ok {
-			c.emit(OpCallTyped, index)
-			return
-		} else if checker.IsFastFunc(node.Callee.Type(), isMethod) {
-			c.emit(OpCallFast, len(node.Arguments))
-		} else {
-			c.emit(OpCall, len(node.Arguments))
-		}
-	} else {
-		c.emit(OpCall, len(node.Arguments))
+// inCurrentChain reports whether compiling node can emit an optional-chain
+// jump targeting the enclosing ChainNode.
+func inCurrentChain(node ast.Node) bool {
+	switch n := node.(type) {
+	case *ast.ChainNode:
+		return false
+	case *ast.MemberNode:
+		return n.Optional || inCurrentChain(n.Node)
+	case *ast.SliceNode:
+		return n.Optional || inCurrentChain(n.Node)
+	case *ast.CallNode:
+		return inCurrentChain(n.Callee)
+	default:
+		return false
 	}
 }
 

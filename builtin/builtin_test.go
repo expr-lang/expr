@@ -974,6 +974,80 @@ func TestBuiltin_with_deref(t *testing.T) {
 	}
 }
 
+func TestBuiltin_deref_return_type(t *testing.T) {
+	type item struct {
+		Name string
+	}
+	neg := -42
+	pNeg := &neg
+	arr := []int{1, 2, 3}
+	pArr := &arr
+	fixedArr := [3]int{10, 20, 30}
+	items := []item{{Name: "a"}, {Name: "b"}}
+
+	env := map[string]any{
+		"neg":      pNeg,
+		"ppNeg":    &pNeg,
+		"arr":      pArr,
+		"ppArr":    &pArr,
+		"fixedArr": &fixedArr,
+		"items":    &items,
+	}
+
+	t.Run("inferred return types", func(t *testing.T) {
+		cases := []struct {
+			input    string
+			wantType reflect.Type
+			wantVal  any
+		}{
+			{`abs(neg)`, reflect.TypeOf(0), 42},
+			{`abs(ppNeg)`, reflect.TypeOf(0), 42},
+			{`first(arr)`, reflect.TypeOf(0), 1},
+			{`first(ppArr)`, reflect.TypeOf(0), 1},
+			{`first(fixedArr)`, reflect.TypeOf(0), 10},
+			{`last(arr)`, reflect.TypeOf(0), 3},
+			{`last(ppArr)`, reflect.TypeOf(0), 3},
+			{`last(fixedArr)`, reflect.TypeOf(0), 30},
+		}
+		for _, tc := range cases {
+			t.Run(tc.input, func(t *testing.T) {
+				program, err := expr.Compile(tc.input, expr.Env(env), expr.AsInt())
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantType, program.Node().Type())
+
+				out, err := expr.Run(program, env)
+				require.NoError(t, err)
+				assert.Equal(t, tc.wantVal, out)
+			})
+		}
+	})
+
+	t.Run("composed expressions", func(t *testing.T) {
+		cases := []struct {
+			input string
+			want  any
+		}{
+			{`first(arr) + 1`, 2},
+			{`last(arr) + 1`, 4},
+			{`first(ppArr) + last(ppArr)`, 4},
+			{`first(fixedArr) + last(fixedArr)`, 40},
+			{`first(items).Name`, "a"},
+			{`last(items).Name`, "b"},
+			{`abs(neg) + 1`, 43},
+		}
+		for _, tc := range cases {
+			t.Run(tc.input, func(t *testing.T) {
+				program, err := expr.Compile(tc.input, expr.Env(env))
+				require.NoError(t, err)
+
+				out, err := expr.Run(program, env)
+				require.NoError(t, err)
+				assert.Equal(t, tc.want, out)
+			})
+		}
+	})
+}
+
 func TestBuiltin_flatten_recursion(t *testing.T) {
 	var s []any
 	s = append(s, &s) // s contains a pointer to itself

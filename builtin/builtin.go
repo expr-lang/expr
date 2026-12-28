@@ -137,7 +137,7 @@ var Builtins = []*Function{
 			}
 			switch kind(args[0]) {
 			case reflect.Float32, reflect.Float64, reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64, reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Interface:
-				return args[0], nil
+				return deref.Type(args[0]), nil
 			}
 			return anyType, fmt.Errorf("invalid argument for abs (type %s)", args[0])
 		},
@@ -706,7 +706,7 @@ var Builtins = []*Function{
 			case reflect.Interface:
 				return anyType, nil
 			case reflect.Slice, reflect.Array:
-				return args[0].Elem(), nil
+				return deref.Type(args[0]).Elem(), nil
 			}
 			return anyType, fmt.Errorf("cannot get first element from %s", args[0])
 		},
@@ -732,7 +732,7 @@ var Builtins = []*Function{
 			case reflect.Interface:
 				return anyType, nil
 			case reflect.Slice, reflect.Array:
-				return args[0].Elem(), nil
+				return deref.Type(args[0]).Elem(), nil
 			}
 			return anyType, fmt.Errorf("cannot get last element from %s", args[0])
 		},

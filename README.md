@@ -173,6 +173,7 @@ func main() {
 * [GlassFlow.dev](https://github.com/glassflow/clickhouse-etl) uses Expr to do realtime data transformation in ETL pipelines
 * [Kargo](https://kargo.io/) uses Expr to evaluate and manipulate variables dynamically during [promotion steps](https://docs.kargo.io/user-guide/reference-docs/expressions/)
 * [Betterleaks](https://github.com/betterleaks/betterleaks) uses Expr to filter and validate candidate credentials.
+* [Gorse](https://gorse.io/) uses Expr to filter and score items for recommendations.
 
 [Add your company too](https://github.com/expr-lang/expr/edit/master/README.md)
 

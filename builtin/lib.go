@@ -112,6 +112,27 @@ func Abs(x any) any {
 	case uint64:
 		return x
 	}
+
+	// Named numeric types, such as time.Duration, keep their type.
+	v := reflect.ValueOf(x)
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		if v.Int() < 0 {
+			out := reflect.New(v.Type()).Elem()
+			out.SetInt(-v.Int())
+			return out.Interface()
+		}
+		return x
+	case reflect.Float32, reflect.Float64:
+		if v.Float() < 0 {
+			out := reflect.New(v.Type()).Elem()
+			out.SetFloat(-v.Float())
+			return out.Interface()
+		}
+		return x
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		return x
+	}
 	panic(fmt.Sprintf("invalid argument for abs (type %T)", x))
 }
 

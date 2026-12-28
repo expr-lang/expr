@@ -112,6 +112,38 @@ func TestBuiltin_UniqNumbers(t *testing.T) {
 	}
 }
 
+func TestBuiltin_abs_named_types(t *testing.T) {
+	type (
+		Int   int8
+		Float float32
+		Uint  uint16
+	)
+	env := map[string]any{
+		"duration": -time.Second,
+		"int":      Int(-3),
+		"float":    Float(-1.5),
+		"uint":     Uint(4),
+	}
+
+	tests := []struct {
+		input string
+		want  any
+	}{
+		{`abs(duration)`, time.Second},
+		{`abs(int)`, Int(3)},
+		{`abs(float)`, Float(1.5)},
+		{`abs(uint)`, Uint(4)},
+	}
+
+	for _, test := range tests {
+		t.Run(test.input, func(t *testing.T) {
+			out, err := expr.Eval(test.input, env)
+			require.NoError(t, err)
+			assert.Equal(t, test.want, out)
+		})
+	}
+}
+
 func TestBuiltin(t *testing.T) {
 	ArrayWithNil := []any{42}
 	env := map[string]any{

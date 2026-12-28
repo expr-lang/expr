@@ -9,6 +9,7 @@ import (
 	"sync"
 
 	"github.com/expr-lang/expr/internal/deref"
+	"github.com/expr-lang/expr/internal/literals"
 )
 
 // structFields caches, for each struct type, the index paths of its fields
@@ -310,9 +311,31 @@ func Slice(array, from, to any) any {
 	panic(fmt.Sprintf("cannot slice %v", from))
 }
 
-func In(needle any, array any) bool {
-	if array == nil {
+func inLiteralSet[T int | string](needle any, set literals.Set[T]) bool {
+	if key, ok := needle.(T); ok {
+		_, found := set[key]
+		return found
+	}
+	if needle == nil {
 		return false
+	}
+	// Match the array scan below, including equality across numeric types.
+	for key := range set {
+		if Equal(key, needle) {
+			return true
+		}
+	}
+	return false
+}
+
+func In(needle any, array any) bool {
+	switch set := array.(type) {
+	case nil:
+		return false
+	case literals.Set[int]:
+		return inLiteralSet(needle, set)
+	case literals.Set[string]:
+		return inLiteralSet(needle, set)
 	}
 	v := reflect.ValueOf(array)
 
@@ -332,7 +355,12 @@ func In(needle any, array any) bool {
 	case reflect.Map:
 		var value reflect.Value
 		if needle == nil {
-			value = v.MapIndex(reflect.Zero(v.Type().Key()))
+			switch v.Type().Key().Kind() {
+			case reflect.Interface, reflect.Ptr, reflect.Chan, reflect.UnsafePointer:
+				value = v.MapIndex(reflect.Zero(v.Type().Key()))
+			default:
+				return false
+			}
 		} else {
 			value = v.MapIndex(reflect.ValueOf(needle))
 		}

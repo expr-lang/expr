@@ -191,3 +191,20 @@ func TestStructField_nilEmbeddedPointer(t *testing.T) {
 	_, ok := StructField(reflect.ValueOf(nilEmbeddedOuter{}), "Deep")
 	require.False(t, ok)
 }
+
+func TestIn_NilMapKey(t *testing.T) {
+	require.False(t, In(nil, map[int]int{0: 1}))
+	require.False(t, In(nil, map[string]int{"": 1}))
+	require.False(t, In(nil, map[bool]int{false: 1}))
+	require.True(t, In(nil, map[any]int{nil: 1}))
+	require.False(t, In(nil, map[any]int{"": 1}))
+	require.True(t, In(nil, map[*int]int{nil: 1}))
+	v := 1
+	require.False(t, In(nil, map[*int]int{&v: 1}))
+}
+
+func TestIn_NonAssignableMapKey(t *testing.T) {
+	// User maps still require an assignable key, even when the value type is struct{}.
+	require.Panics(t, func() { In(int64(2), map[int]struct{}{2: {}}) })
+	require.Panics(t, func() { In(42, map[string]struct{}{"a": {}}) })
+}

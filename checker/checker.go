@@ -866,13 +866,15 @@ func (v *Checker) builtinNode(node *ast.BuiltinNode) Nature {
 			if predicate.IsFunc() &&
 				predicate.NumOut() == 1 &&
 				predicate.NumIn() == 1 && predicate.IsFirstArgUnknown(&v.config.NtCache) {
-				return predicate.Out(&v.config.NtCache, 0)
+				out := predicate.Out(&v.config.NtCache, 0)
+				return out.Deref(&v.config.NtCache)
 			}
 		} else {
 			if collection.IsUnknown(&v.config.NtCache) {
 				return Nature{}
 			}
-			return collection.Elem(&v.config.NtCache)
+			elem := collection.Elem(&v.config.NtCache)
+			return elem.Deref(&v.config.NtCache)
 		}
 
 	case "find", "findLast":

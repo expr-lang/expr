@@ -13,6 +13,7 @@ import (
 	. "github.com/expr-lang/expr/checker/nature"
 	"github.com/expr-lang/expr/conf"
 	"github.com/expr-lang/expr/file"
+	"github.com/expr-lang/expr/internal/deref"
 	"github.com/expr-lang/expr/parser"
 	. "github.com/expr-lang/expr/vm"
 	"github.com/expr-lang/expr/vm/runtime"
@@ -987,8 +988,10 @@ func (c *compiler) BuiltinNode(node *ast.BuiltinNode) {
 		c.emitLoop(func() {
 			if len(node.Arguments) == 2 {
 				c.compile(node.Arguments[1])
+				c.derefPredicate(node.Arguments[1])
 			} else {
 				c.emit(OpPointer)
+				c.derefElem(node.Arguments[0])
 			}
 			c.emit(OpGetAcc)
 			c.emit(OpAdd)
@@ -1124,6 +1127,7 @@ func (c *compiler) BuiltinNode(node *ast.BuiltinNode) {
 		c.emit(OpSetAcc)
 		c.emitLoop(func() {
 			c.compile(node.Arguments[1])
+			c.derefPredicate(node.Arguments[1])
 			c.emit(OpSortBy)
 		})
 		c.emit(OpSort)
@@ -1401,6 +1405,28 @@ func (c *compiler) derefInNeeded(node ast.Node) {
 	}
 	switch node.Type().Kind() {
 	case reflect.Ptr, reflect.Interface:
+		c.emit(OpDeref)
+	}
+}
+
+// derefPredicate dereferences the result of a predicate if needed.
+func (c *compiler) derefPredicate(node ast.Node) {
+	if predicate, ok := node.(*ast.PredicateNode); ok {
+		node = predicate.Node
+	}
+	c.derefInNeeded(node)
+}
+
+// derefElem dereferences the current element of the array if needed.
+func (c *compiler) derefElem(array ast.Node) {
+	t := deref.Type(array.Type())
+	switch kind(t) {
+	case reflect.Array, reflect.Slice:
+		switch t.Elem().Kind() {
+		case reflect.Ptr, reflect.Interface:
+			c.emit(OpDeref)
+		}
+	default:
 		c.emit(OpDeref)
 	}
 }

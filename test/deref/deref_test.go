@@ -337,3 +337,68 @@ func TestDeref_keep_pointer_if_arg_in_interface(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 43, out)
 }
+
+func TestDeref_sum_and_sortBy(t *testing.T) {
+	type item struct {
+		Name  *string
+		Price *float64
+		Qty   *int
+	}
+	newItem := func(name string, price float64, qty int) item {
+		return item{Name: &name, Price: &price, Qty: &qty}
+	}
+	x, y := 1, 2
+	env := map[string]any{
+		"items": []item{
+			newItem("b", 2.5, 3),
+			newItem("c", 0.5, 1),
+			newItem("a", 1.5, 2),
+		},
+		"ints": []*int{&x, &y},
+		"anys": []any{&x, 2},
+		"x":    &x,
+	}
+
+	tests := []struct {
+		code string
+		want any
+	}{
+		{`sum(items, .Price)`, 4.5},
+		{`sum(items, .Qty)`, 6},
+		{`sum(map(items, .Qty))`, 6},
+		{`sum(items, .Price) + 1`, 5.5},
+		{`sum(ints)`, 3},
+		{`sum(anys)`, 3},
+		{`sum([x, 2])`, 3},
+		{`sum(ints[:0])`, 0},
+		{`map(sortBy(items, .Price), .Qty + 0)`, []any{1, 2, 3}},
+		{`map(sortBy(items, .Price, "desc"), .Qty + 0)`, []any{3, 2, 1}},
+		{`map(sortBy(items, .Name), .Qty + 0)`, []any{2, 3, 1}},
+		{`map(sortBy(ints, #, "desc"), # + 0)`, []any{2, 1}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			for name, opts := range map[string][]expr.Option{
+				"typed":        {expr.Env(env)},
+				"typed, unopt": {expr.Env(env), expr.Optimize(false)},
+				"untyped":      {},
+			} {
+				program, err := expr.Compile(tt.code, opts...)
+				require.NoError(t, err, name)
+
+				out, err := expr.Run(program, env)
+				require.NoError(t, err, name)
+				require.Equal(t, tt.want, out, name)
+			}
+		})
+	}
+
+	t.Run("result type", func(t *testing.T) {
+		program, err := expr.Compile(`sum(items, .Price)`, expr.Env(env), expr.AsFloat64())
+		require.NoError(t, err)
+
+		out, err := expr.Run(program, env)
+		require.NoError(t, err)
+		require.Equal(t, 4.5, out)
+	})
+}

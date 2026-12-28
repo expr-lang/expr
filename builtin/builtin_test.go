@@ -491,6 +491,38 @@ func TestBuiltin_env_not_callable(t *testing.T) {
 	assert.Contains(t, err.Error(), "is not callable")
 }
 
+func TestBuiltin_join_named_slices(t *testing.T) {
+	type (
+		Tags []string
+		List []any
+	)
+	env := map[string]any{
+		"tags": Tags{"a", "b"},
+		"list": List{"c", "d"},
+	}
+
+	tests := []struct {
+		input string
+		want  any
+	}{
+		{`join(tags)`, "ab"},
+		{`join(tags, ",")`, "a,b"},
+		{`join(tags[1:])`, "b"},
+		{`join(list, "-")`, "c-d"},
+	}
+
+	for _, test := range tests {
+		t.Run(test.input, func(t *testing.T) {
+			program, err := expr.Compile(test.input, expr.Env(env))
+			require.NoError(t, err)
+
+			out, err := expr.Run(program, env)
+			require.NoError(t, err)
+			assert.Equal(t, test.want, out)
+		})
+	}
+}
+
 func TestBuiltin_types(t *testing.T) {
 	env := map[string]any{
 		"num":           42,

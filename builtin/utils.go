@@ -14,6 +14,7 @@ var (
 	integerType  = reflect.TypeOf(0)
 	floatType    = reflect.TypeOf(float64(0))
 	arrayType    = reflect.TypeOf([]any{})
+	stringsType  = reflect.TypeOf([]string{})
 	mapType      = reflect.TypeOf(map[any]any{})
 	timeType     = reflect.TypeOf(new(time.Time)).Elem()
 	locationType = reflect.TypeOf(new(time.Location))

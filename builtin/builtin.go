@@ -377,8 +377,18 @@ var Builtins = []*Function{
 			if len(args) == 2 {
 				glue = args[1].(string)
 			}
+			arg := args[0]
+			// Convert named slice types, such as `type Tags []string`.
+			if v := reflect.ValueOf(arg); v.Kind() == reflect.Slice {
+				for _, t := range []reflect.Type{stringsType, arrayType} {
+					if v.CanConvert(t) {
+						arg = v.Convert(t).Interface()
+						break
+					}
+				}
+			}
 			var elems []string
-			switch v := args[0].(type) {
+			switch v := arg.(type) {
 			case []string:
 				elems = v
 			case []any:

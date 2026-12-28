@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
+	"strconv"
 	"time"
 
 	"github.com/expr-lang/expr/ast"
@@ -454,9 +455,14 @@ func (v *Checker) binaryNode(node *ast.BinaryNode) Nature {
 
 	case "%":
 		if l.IsInteger && r.IsInteger {
-			return v.config.NtCache.FromType(intType)
+			return l.PromoteNumericNature(&v.config.NtCache, r)
 		}
 		if l.MaybeCompatible(&v.config.NtCache, r, IntegerCheck) {
+			// One operand is any. On 32-bit the runtime value may be int64,
+			// so claiming int would make `==` emit OpEqualInt and panic.
+			if strconv.IntSize == 32 {
+				return Nature{}
+			}
 			return v.config.NtCache.FromType(intType)
 		}
 
@@ -741,7 +747,7 @@ func (v *Checker) callNode(node *ast.CallNode) Nature {
 	}
 
 	if nt.Kind == reflect.Func {
-		outType, err := v.checkArguments(fnName, nt, node.Arguments, node)
+		outType, err := v.checkArguments(fnName, nt, node.Arguments, node, true)
 		if err != nil {
 			if v.err == nil {
 				v.err = err
@@ -1071,7 +1077,7 @@ func (v *Checker) checkFunction(f *builtin.Function, node ast.Node, arguments []
 		}
 		return v.config.NtCache.FromType(t)
 	} else if len(f.Types) == 0 {
-		nt, err := v.checkArguments(f.Name, v.config.NtCache.FromType(f.Type()), arguments, node)
+		nt, err := v.checkArguments(f.Name, v.config.NtCache.FromType(f.Type()), arguments, node, false)
 		if err != nil {
 			if v.err == nil {
 				v.err = err
@@ -1087,7 +1093,7 @@ func (v *Checker) checkFunction(f *builtin.Function, node ast.Node, arguments []
 	}
 	var lastErr *file.Error
 	for _, t := range f.Types {
-		outNature, err := v.checkArguments(f.Name, v.config.NtCache.FromType(t), arguments, node)
+		outNature, err := v.checkArguments(f.Name, v.config.NtCache.FromType(t), arguments, node, false)
 		if err != nil {
 			lastErr = err
 			continue
@@ -1117,6 +1123,7 @@ func (v *Checker) checkArguments(
 	fn Nature,
 	arguments []ast.Node,
 	node ast.Node,
+	reflectCall bool,
 ) (Nature, *file.Error) {
 	if fn.IsUnknown(&v.config.NtCache) {
 		return Nature{}, nil
@@ -1200,6 +1207,16 @@ func (v *Checker) checkArguments(
 
 		if in.IsInteger && argNature.IsInteger && argNature.Kind != in.Kind {
 			traverseAndReplaceIntegerNodesWithIntegerNodes(&arguments[i], in)
+			// Only real Go funcs (reflect.Call or OpCallTyped) assert .(int).
+			// Builtins and expr.Function take ...any and convert with ToInt.
+			if reflectCall && strconv.IntSize == 32 {
+				if got := arguments[i].Type(); got != nil && in.Type != nil && got.Kind() == reflect.Int64 && !got.AssignableTo(in.Type) {
+					return Nature{}, &file.Error{
+						Location: arguments[i].Location(),
+						Message:  fmt.Sprintf("cannot use %s as argument (type %s) to call %v ", got, in.String(), name),
+					}
+				}
+			}
 			continue
 		}
 

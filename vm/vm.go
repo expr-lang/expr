@@ -329,10 +329,10 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 			}
 			var match bool
 			var err error
-			if s, ok := a.(string); ok {
-				match, err = regexp.MatchString(b.(string), s)
+			if s, ok := asString(a); ok {
+				match, err = regexp.MatchString(toString(b), s)
 			} else {
-				match, err = regexp.Match(b.(string), a.([]byte))
+				match, err = regexp.Match(toString(b), a.([]byte))
 			}
 			if err != nil {
 				panic(err)
@@ -346,7 +346,7 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 				break
 			}
 			r := program.Constants[arg].(*regexp.Regexp)
-			if s, ok := a.(string); ok {
+			if s, ok := asString(a); ok {
 				vm.push(r.MatchString(s))
 			} else {
 				vm.push(r.Match(a.([]byte)))
@@ -359,7 +359,7 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 				vm.push(false)
 				break
 			}
-			vm.push(strings.Contains(a.(string), b.(string)))
+			vm.push(strings.Contains(toString(a), toString(b)))
 
 		case OpStartsWith:
 			b := vm.pop()
@@ -368,7 +368,7 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 				vm.push(false)
 				break
 			}
-			vm.push(strings.HasPrefix(a.(string), b.(string)))
+			vm.push(strings.HasPrefix(toString(a), toString(b)))
 
 		case OpEndsWith:
 			b := vm.pop()
@@ -377,7 +377,7 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 				vm.push(false)
 				break
 			}
-			vm.push(strings.HasSuffix(a.(string), b.(string)))
+			vm.push(strings.HasSuffix(toString(a), toString(b)))
 
 		case OpSlice:
 			from := vm.pop()
@@ -864,4 +864,23 @@ var opArgLenEstimation = [...]int{
 	// here we don't know either, but we can guess it could be common to receive
 	// up to 3 arguments in a function
 	OpCallFast: 3,
+}
+
+// asString returns the value of a string, including named string types.
+func asString(a any) (string, bool) {
+	if s, ok := a.(string); ok {
+		return s, true
+	}
+	if v := reflect.ValueOf(a); v.Kind() == reflect.String {
+		return v.String(), true
+	}
+	return "", false
+}
+
+// toString is like asString, but panics if a is not a string.
+func toString(a any) string {
+	if s, ok := asString(a); ok {
+		return s
+	}
+	return a.(string)
 }

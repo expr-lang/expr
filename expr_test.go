@@ -694,6 +694,34 @@ func ExampleTimezone() {
 	// Output: Asia/Kamchatka
 }
 
+func TestExpr_string_operators_named_types(t *testing.T) {
+	type Name string
+	env := map[string]any{
+		"name":    Name("expr"),
+		"prefix":  Name("ex"),
+		"pattern": Name("^e.*r$"),
+	}
+
+	for _, input := range []string{
+		`name contains prefix`,
+		`name contains "xp"`,
+		`name startsWith prefix`,
+		`name endsWith "pr"`,
+		`name matches "^e.*r$"`,
+		`name matches pattern`,
+		`"expr" matches pattern`,
+	} {
+		t.Run(input, func(t *testing.T) {
+			program, err := expr.Compile(input, expr.Env(env))
+			require.NoError(t, err)
+
+			out, err := expr.Run(program, env)
+			require.NoError(t, err)
+			assert.Equal(t, true, out)
+		})
+	}
+}
+
 func TestExpr_readme_example(t *testing.T) {
 	env := map[string]any{
 		"greet":   "Hello, %v!",

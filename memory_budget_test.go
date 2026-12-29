@@ -257,3 +257,46 @@ func TestMemoryBudget_skips_unencoded_values(t *testing.T) {
 		})
 	}
 }
+
+func TestMemoryBudget_equality_shared_arrays(t *testing.T) {
+	shared := func(n int, prefix string) string {
+		var b strings.Builder
+		fmt.Fprintf(&b, "let %s0 = [1, 2];", prefix)
+		for i := 1; i <= n; i++ {
+			fmt.Fprintf(&b, "let %s%d = [%s%d, %s%d];", prefix, i, prefix, i-1, prefix, i-1)
+		}
+		return b.String()
+	}
+	for _, code := range []string{
+		shared(30, "a") + " a30 == a30",
+		shared(30, "a") + shared(30, "b") + " a30 == b30",
+		shared(30, "a") + " a30 in [a30]",
+	} {
+		_, err := expr.Eval(code, nil)
+		require.Error(t, err)
+		require.Contains(t, err.Error(), "memory budget exceeded")
+	}
+	out, err := expr.Eval("[1, [2, 3]] == [1, [2, 3]]", nil)
+	require.NoError(t, err)
+	require.Equal(t, true, out)
+}
+
+// Error messages must not format a shared structure: a tree of 2^N values
+// built from N arrays used to be printed in full into fromPairs and fetch
+// errors, allocating far beyond the memory budget.
+func TestMemoryBudget_error_messages_do_not_format_shared_arrays(t *testing.T) {
+	tests := []string{
+		sharedArrayLets("1", 40) + " fromPairs([[a40, 1, 2]])",
+		sharedArrayLets("1", 40) + " fromPairs([{k: a40}])",
+		sharedArrayLets("1", 40) + " now()[a40]",
+	}
+	for _, code := range tests {
+		var err error
+		alloc := totalAlloc(func() {
+			_, err = expr.Eval(code, nil)
+		})
+		require.Error(t, err)
+		require.Less(t, len(err.Error()), 10000, "error message is %d bytes", len(err.Error()))
+		require.Less(t, alloc, uint64(100<<20), "allocated %d bytes before failing", alloc)
+	}
+}

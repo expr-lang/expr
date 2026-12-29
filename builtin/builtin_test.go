@@ -482,6 +482,29 @@ func TestBuiltin_date_location_only(t *testing.T) {
 	assert.Contains(t, err.Error(), "invalid number of arguments (expected at least 2, got 1)")
 }
 
+func TestGet_mapKeyTypeMismatch(t *testing.T) {
+	env := map[string]any{
+		"strMap": map[string]any{"a": 1},
+		"intMap": map[int]any{1: "x"},
+		"anyMap": map[any]any{"a": 1},
+	}
+	tests := []string{
+		`get(strMap, 5)`,   // int key into map[string]any
+		`get(strMap, [1])`, // slice key into map[string]any
+		`get(intMap, "s")`, // string key into map[int]any
+		`get(anyMap, [1])`, // non-comparable key into map[any]any
+	}
+	for _, code := range tests {
+		t.Run(code, func(t *testing.T) {
+			program, err := expr.Compile(code, expr.AllowUndefinedVariables())
+			require.NoError(t, err)
+			out, err := expr.Run(program, env)
+			require.NoError(t, err)
+			assert.Nil(t, out)
+		})
+	}
+}
+
 func TestBuiltin_env_not_callable(t *testing.T) {
 	code := `$env(''matches'i'?t:get().UTC())`
 	env := map[string]any{"t": 1}

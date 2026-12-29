@@ -206,6 +206,17 @@ var Builtins = []*Function{
 			return anyType, fmt.Errorf("invalid argument for float (type %s)", args[0])
 		},
 	},
+	numberConversion("int8", reflect.TypeOf(int8(0))),
+	numberConversion("int16", reflect.TypeOf(int16(0))),
+	numberConversion("int32", reflect.TypeOf(int32(0))),
+	numberConversion("int64", reflect.TypeOf(int64(0))),
+	numberConversion("uint", reflect.TypeOf(uint(0))),
+	numberConversion("uint8", reflect.TypeOf(uint8(0))),
+	numberConversion("uint16", reflect.TypeOf(uint16(0))),
+	numberConversion("uint32", reflect.TypeOf(uint32(0))),
+	numberConversion("uint64", reflect.TypeOf(uint64(0))),
+	numberConversion("float32", reflect.TypeOf(float32(0))),
+	numberConversion("float64", reflect.TypeOf(float64(0))),
 	{
 		Name: "string",
 		Safe: func(limit uint, args ...any) (any, uint, error) {

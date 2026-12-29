@@ -233,6 +233,132 @@ func Float(x any) any {
 	}
 }
 
+// numberConversion returns a builtin that converts a number or a numeric
+// string to the type t, such as int8(x) or float32(x). A value that does not
+// fit in t is an error rather than being wrapped.
+func numberConversion(name string, t reflect.Type) *Function {
+	return &Function{
+		Name: name,
+		Fast: func(arg any) any {
+			out, err := convertNumber(name, t, arg)
+			if err != nil {
+				panic(err.Error())
+			}
+			return out
+		},
+		Validate: func(args []reflect.Type) (reflect.Type, error) {
+			if len(args) != 1 {
+				return anyType, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
+			}
+			switch kind(args[0]) {
+			case reflect.Interface, reflect.String,
+				reflect.Float32, reflect.Float64,
+				reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+				reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+				return t, nil
+			}
+			return anyType, fmt.Errorf("invalid argument for %s (type %s)", name, args[0])
+		},
+	}
+}
+
+// convertNumber converts a number or a numeric string x to the type t, which
+// must be a sized integer or float type. It returns an error if x is not a
+// number, does not parse, or does not fit in t. name is used in the errors.
+func convertNumber(name string, t reflect.Type, x any) (any, error) {
+	if s, ok := x.(string); ok {
+		return parseNumber(name, t, s)
+	}
+	v := reflect.ValueOf(x)
+	out := reflect.New(t).Elem()
+	switch v.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
+		i := v.Int()
+		switch {
+		case isUint(t.Kind()):
+			if i < 0 || out.OverflowUint(uint64(i)) {
+				return nil, fmt.Errorf("%v overflows %s", x, name)
+			}
+		case isInt(t.Kind()):
+			if out.OverflowInt(i) {
+				return nil, fmt.Errorf("%v overflows %s", x, name)
+			}
+		}
+	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		u := v.Uint()
+		switch {
+		case isUint(t.Kind()):
+			if out.OverflowUint(u) {
+				return nil, fmt.Errorf("%v overflows %s", x, name)
+			}
+		case isInt(t.Kind()):
+			if u > math.MaxInt64 || out.OverflowInt(int64(u)) {
+				return nil, fmt.Errorf("%v overflows %s", x, name)
+			}
+		}
+	case reflect.Float32, reflect.Float64:
+		f := v.Float()
+		if isInt(t.Kind()) || isUint(t.Kind()) {
+			if !floatFitsInteger(f, t) {
+				return nil, fmt.Errorf("%v overflows %s", x, name)
+			}
+		} else if !math.IsInf(f, 0) && !math.IsNaN(f) && out.OverflowFloat(f) {
+			return nil, fmt.Errorf("%v overflows %s", x, name)
+		}
+	default:
+		return nil, fmt.Errorf("invalid operation: %s(%T)", name, x)
+	}
+	return v.Convert(t).Interface(), nil
+}
+
+func parseNumber(name string, t reflect.Type, s string) (any, error) {
+	out := reflect.New(t).Elem()
+	switch {
+	case isInt(t.Kind()):
+		i, err := strconv.ParseInt(s, 10, t.Bits())
+		if err != nil {
+			return nil, fmt.Errorf("invalid operation: %s(%s)", name, s)
+		}
+		out.SetInt(i)
+	case isUint(t.Kind()):
+		u, err := strconv.ParseUint(s, 10, t.Bits())
+		if err != nil {
+			return nil, fmt.Errorf("invalid operation: %s(%s)", name, s)
+		}
+		out.SetUint(u)
+	default:
+		f, err := strconv.ParseFloat(s, t.Bits())
+		if err != nil {
+			return nil, fmt.Errorf("invalid operation: %s(%s)", name, s)
+		}
+		out.SetFloat(f)
+	}
+	return out.Interface(), nil
+}
+
+// floatFitsInteger reports whether f, truncated toward zero, can be
+// represented by the integer type t.
+func floatFitsInteger(f float64, t reflect.Type) bool {
+	if math.IsNaN(f) || math.IsInf(f, 0) {
+		return false
+	}
+	f = math.Trunc(f)
+	bits := t.Bits()
+	if isUint(t.Kind()) {
+		return f >= 0 && f < math.Ldexp(1, bits)
+	}
+	limit := math.Ldexp(1, bits-1)
+	return f >= -limit && f < limit
+}
+
+func isInt(k reflect.Kind) bool {
+	return k == reflect.Int || k == reflect.Int8 || k == reflect.Int16 || k == reflect.Int32 || k == reflect.Int64
+}
+
+func isUint(k reflect.Kind) bool {
+	return k == reflect.Uint || k == reflect.Uint8 || k == reflect.Uint16 || k == reflect.Uint32 || k == reflect.Uint64
+}
+
 func String(arg any) any {
 	return fmt.Sprintf("%v", arg)
 }

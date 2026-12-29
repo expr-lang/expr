@@ -1572,6 +1572,401 @@ func TestExpr_optional_chaining_array(t *testing.T) {
 	assert.Equal(t, nil, got)
 }
 
+type optionalChainAdder interface {
+	Add(int) int
+}
+
+type optionalChainCalc struct {
+	Val   int
+	Child *optionalChainCalc
+	Items []*optionalChainCalc
+	Fn    func(int) int
+}
+
+func (c *optionalChainCalc) GetVal() int     { return c.Val }
+func (c *optionalChainCalc) Const() int      { return 42 }
+func (c optionalChainCalc) ValueMethod() int { return c.Val }
+func (c *optionalChainCalc) Add(n int) int   { return c.Val + n }
+func (c *optionalChainCalc) Next(n int) *optionalChainCalc {
+	if c.Child == nil {
+		return nil
+	}
+	return &optionalChainCalc{Val: c.Child.Val + n, Child: c.Child.Child}
+}
+func (c *optionalChainCalc) Fast(args ...any) any {
+	sum := c.Val
+	for _, a := range args {
+		sum += a.(int)
+	}
+	return sum
+}
+func (c *optionalChainCalc) Variadic(base int, rest ...int) int {
+	sum := c.Val + base
+	for _, r := range rest {
+		sum += r
+	}
+	return sum
+}
+
+type optionalChainSlice []int
+
+func (s optionalChainSlice) Sum(extra int) int {
+	total := extra
+	for _, n := range s {
+		total += n
+	}
+	return total
+}
+
+func TestExpr_optional_chaining_calls(t *testing.T) {
+	type envType struct {
+		A     *optionalChainCalc
+		B     *optionalChainCalc
+		Iface optionalChainAdder
+		Items []*optionalChainCalc
+		Nums  optionalChainSlice
+		Ptr   *int
+	}
+
+	five := 5
+	calc1 := &optionalChainCalc{Val: 1, Fn: func(n int) int { return n * 2 }}
+	calc2 := &optionalChainCalc{Val: 2, Child: &optionalChainCalc{Val: 10}, Items: []*optionalChainCalc{calc1}}
+
+	t.Run("typed env", func(t *testing.T) {
+		tests := []struct {
+			name string
+			code string
+			env  envType
+			want any
+		}{
+			{
+				name: "nil pointer zero-arg pointer method",
+				code: `A?.GetVal()`,
+				env:  envType{},
+				want: nil,
+			},
+			{
+				name: "nil pointer method not dereferencing receiver",
+				code: `A?.Const()`,
+				env:  envType{},
+				want: nil,
+			},
+			{
+				name: "nil pointer value receiver method",
+				code: `A?.ValueMethod()`,
+				env:  envType{},
+				want: nil,
+			},
+			{
+				name: "nil pointer method value without call",
+				code: `A?.GetVal`,
+				env:  envType{},
+				want: nil,
+			},
+			{
+				name: "nil pointer method with arg",
+				code: `A?.Add(99)`,
+				env:  envType{},
+				want: nil,
+			},
+			{
+				name: "nil pointer method with arg does not leak stack",
+				code: `1 + (A?.Add(99) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+			{
+				name: "two nil pointer calls do not leak stack",
+				code: `(A?.Add(10) ?? 1) + (B?.Add(20) ?? 2)`,
+				env:  envType{},
+				want: 3,
+			},
+			{
+				name: "nil pointer func field with arg does not leak stack",
+				code: `1 + (A?.Fn(99) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+			{
+				name: "non-nil pointer func field with arg",
+				code: `1 + (A?.Fn(99) ?? 0)`,
+				env:  envType{A: calc1},
+				want: 199,
+			},
+			{
+				name: "nil pointer child method does not leak stack",
+				code: `1 + (A?.Child.Add(99) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+			{
+				name: "non-nil parent nil child optional method",
+				code: `1 + (A?.Child?.Add(99) ?? 0)`,
+				env:  envType{A: calc1},
+				want: 1,
+			},
+			{
+				name: "non-optional parent nil child optional method",
+				code: `1 + (A.Child?.Add(99) ?? 0)`,
+				env:  envType{A: calc1},
+				want: 1,
+			},
+			{
+				name: "chained optional method calls when first nil",
+				code: `1 + (A?.Next(10)?.Add(20) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+			{
+				name: "chained optional then non-optional methods when first nil",
+				code: `1 + (A?.Next(10).Next(20).Add(30) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+			{
+				name: "chained optional method calls when intermediate nil",
+				code: `1 + (A?.Next(10)?.Add(20) ?? 0)`,
+				env:  envType{A: calc1},
+				want: 1,
+			},
+			{
+				name: "chained optional method calls all non-nil",
+				code: `1 + (A?.Next(10)?.Add(20) ?? 0)`,
+				env:  envType{A: calc2},
+				want: 41,
+			},
+			{
+				name: "optional slice index then method call when nil",
+				code: `1 + (Items?.[0].Add(99) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+			{
+				name: "optional slice index then method call when non-nil",
+				code: `1 + (Items?.[0].Add(99) ?? 0)`,
+				env:  envType{Items: []*optionalChainCalc{calc1}},
+				want: 101,
+			},
+			{
+				name: "optional slice expression then method call when nil",
+				code: `1 + (Nums?.[0:1].Sum(99) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+			{
+				name: "optional slice expression then method call when non-nil",
+				code: `1 + (Nums?.[0:1].Sum(99) ?? 0)`,
+				env:  envType{Nums: optionalChainSlice{10, 20}},
+				want: 110,
+			},
+			{
+				name: "nil interface method with arg does not leak stack",
+				code: `1 + (Iface?.Add(99) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+			{
+				name: "typed nil in interface method does not leak stack",
+				code: `1 + (Iface?.Add(99) ?? 0)`,
+				env:  envType{Iface: (*optionalChainCalc)(nil)},
+				want: 1,
+			},
+			{
+				name: "non-nil interface method",
+				code: `1 + (Iface?.Add(99) ?? 0)`,
+				env:  envType{Iface: calc1},
+				want: 101,
+			},
+			{
+				name: "map over slice with nil element does not corrupt stack",
+				code: `map(Items, #?.Add(99) ?? 0)`,
+				env:  envType{Items: []*optionalChainCalc{calc1, nil, calc2}},
+				want: []any{100, 0, 101},
+			},
+			{
+				name: "nested optional chain in argument when outer nil",
+				code: `1 + (A?.Add(B?.Add(10) ?? 3) ?? 0)`,
+				env:  envType{B: calc2},
+				want: 1,
+			},
+			{
+				name: "nested optional chain in argument when inner nil",
+				code: `1 + (A?.Add(B?.Add(10) ?? 3) ?? 0)`,
+				env:  envType{A: calc1},
+				want: 5,
+			},
+			{
+				name: "nested optional chain in argument both non-nil",
+				code: `1 + (A?.Add(B?.Add(10) ?? 3) ?? 0)`,
+				env:  envType{A: calc1, B: calc2},
+				want: 14,
+			},
+			{
+				name: "nested chain indexed then called inside optional call arg",
+				code: `A?.Add(B?.Items[0].Add(10))`,
+				env:  envType{A: calc1, B: calc2},
+				want: 12,
+			},
+			{
+				name: "pointer arg deref on nil receiver",
+				code: `A?.Add(Ptr)`,
+				env:  envType{},
+				want: nil,
+			},
+			{
+				name: "pointer arg deref on non-nil receiver",
+				code: `A?.Add(Ptr)`,
+				env:  envType{A: calc1, Ptr: &five},
+				want: 6,
+			},
+			{
+				name: "fast method on nil receiver",
+				code: `1 + (A?.Fast(10, 20) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+			{
+				name: "fast method on non-nil receiver",
+				code: `1 + (A?.Fast(10, 20) ?? 0)`,
+				env:  envType{A: calc1},
+				want: 32,
+			},
+			{
+				name: "variadic method on nil receiver",
+				code: `1 + (A?.Variadic(10, 20, 30) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+			{
+				name: "variadic method on non-nil receiver",
+				code: `1 + (A?.Variadic(10, 20, 30) ?? 0)`,
+				env:  envType{A: calc1},
+				want: 62,
+			},
+			{
+				name: "argument referencing nil receiver is skipped",
+				code: `A?.Add(A.Val)`,
+				env:  envType{},
+				want: nil,
+			},
+			{
+				name: "expr.Function inside optional method argument",
+				code: `A?.Add(double(5))`,
+				env:  envType{A: calc1},
+				want: 11,
+			},
+			{
+				name: "expr.Function inside optional method argument when receiver nil",
+				code: `1 + (A?.Add(double(5)) ?? 0)`,
+				env:  envType{},
+				want: 1,
+			},
+		}
+
+		doubleOpt := expr.Function(
+			"double",
+			func(params ...any) (any, error) { return params[0].(int) * 2, nil },
+			new(func(int) int),
+		)
+
+		for _, opt := range []bool{true, false} {
+			for _, tt := range tests {
+				t.Run(fmt.Sprintf("opt=%v/%s", opt, tt.name), func(t *testing.T) {
+					program, err := expr.Compile(tt.code, expr.Env(envType{}), doubleOpt, expr.Optimize(opt))
+					require.NoError(t, err)
+
+					var machine vm.VM
+					got, err := machine.Run(program, tt.env)
+					require.NoError(t, err)
+					assert.Equal(t, tt.want, got)
+					assert.Equal(t, 0, len(machine.Stack))
+				})
+			}
+		}
+	})
+
+	t.Run("untyped map env and Eval", func(t *testing.T) {
+		envNil := map[string]any{
+			"a":     nil,
+			"b":     nil,
+			"items": []any{calc1, nil, calc2},
+		}
+		envNonNil := map[string]any{
+			"a":     calc2,
+			"b":     calc1,
+			"items": []any{calc1, nil, calc2},
+		}
+		tests := []struct {
+			code string
+			env  map[string]any
+			want any
+		}{
+			{`1 + (a?.Add(99) ?? 0)`, envNil, 1},
+			{`1 + (a?.Add(99) ?? 0)`, envNonNil, 102},
+			{`(a?.Add(10) ?? 1) + (b?.Add(20) ?? 2)`, envNil, 3},
+			{`(a?.Add(10) ?? 1) + (b?.Add(20) ?? 2)`, envNonNil, 33},
+			{`map(items, #?.Add(99) ?? 0)`, envNil, []any{100, 0, 101}},
+			{`1 + (a?.Next(10)?.Add(20) ?? 0)`, envNil, 1},
+			{`1 + (a?.Next(10)?.Add(20) ?? 0)`, envNonNil, 41},
+		}
+		for _, tt := range tests {
+			t.Run("Compile/"+tt.code, func(t *testing.T) {
+				program, err := expr.Compile(tt.code)
+				require.NoError(t, err)
+
+				var machine vm.VM
+				got, err := machine.Run(program, tt.env)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, got)
+				assert.Equal(t, 0, len(machine.Stack))
+			})
+			t.Run("AllowUndefined/"+tt.code, func(t *testing.T) {
+				program, err := expr.Compile(tt.code, expr.Env(map[string]any{}), expr.AllowUndefinedVariables())
+				require.NoError(t, err)
+
+				var machine vm.VM
+				got, err := machine.Run(program, tt.env)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, got)
+				assert.Equal(t, 0, len(machine.Stack))
+			})
+			t.Run("Eval/"+tt.code, func(t *testing.T) {
+				got, err := expr.Eval(tt.code, tt.env)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, got)
+			})
+		}
+	})
+
+	t.Run("arguments short-circuit on nil receiver", func(t *testing.T) {
+		calls := 0
+		env := map[string]any{
+			"a": (*optionalChainCalc)(nil),
+			"b": calc1,
+			"bump": func() int {
+				calls++
+				return 10
+			},
+		}
+
+		program, err := expr.Compile(`a?.Add(bump())`, expr.Env(env))
+		require.NoError(t, err)
+
+		got, err := expr.Run(program, env)
+		require.NoError(t, err)
+		assert.Equal(t, nil, got)
+		assert.Equal(t, 0, calls)
+
+		program, err = expr.Compile(`b?.Next(bump())?.Add(bump())`, expr.Env(env))
+		require.NoError(t, err)
+
+		got, err = expr.Run(program, env)
+		require.NoError(t, err)
+		assert.Equal(t, nil, got)
+		assert.Equal(t, 1, calls)
+	})
+}
+
 func TestExpr_eval_with_env(t *testing.T) {
 	_, err := expr.Eval("true", expr.Env(map[string]any{}))
 	assert.Error(t, err)

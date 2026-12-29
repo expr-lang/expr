@@ -554,7 +554,7 @@ func get(params ...any) (out any, err error) {
 	}
 
 	if v.Kind() == reflect.Invalid {
-		panic(fmt.Sprintf("cannot fetch %v from %T", i, from))
+		panic(fmt.Sprintf("cannot fetch %T from %T", i, from))
 	}
 
 	// Methods can be defined on any type.

@@ -218,6 +218,13 @@ The `in` operator can be used to check if an item is in an array or a map.
 "name" in {"name": "John", "age": 30}
 ```
 
+If a Go environment field has a defined integer type such as `type Platform int`,
+convert its value to `int` to test membership in an array of integer literals.
+
+```expr
+int(platform) in [1, 2]
+```
+
 #### Optional chaining
 
 The `?.` operator can be used to access a field of a struct or an item of a map

@@ -941,6 +941,8 @@ func TestBuiltin_with_deref(t *testing.T) {
 		{`last(arr)`, 3},
 		{`take(arr, 1)`, []int{1}},
 		{`take(arr, x)`, []int{1, 2, 3}},
+		{`get(arr, 1)`, 2},
+		{`get(m, "a")`, 1},
 		{`'a' in keys(m)`, true},
 		{`1 in values(m)`, true},
 		{`len(arr)`, 3},

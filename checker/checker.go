@@ -1023,6 +1023,7 @@ func (v *Checker) checkBuiltinGet(node *ast.BuiltinNode) Nature {
 	}
 
 	base := v.visit(node.Arguments[0])
+	base = base.Deref(&v.config.NtCache)
 	prop := v.visit(node.Arguments[1])
 	prop = prop.Deref(&v.config.NtCache)
 

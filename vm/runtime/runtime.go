@@ -334,7 +334,12 @@ func In(needle any, array any) bool {
 		if needle == nil {
 			value = v.MapIndex(reflect.Zero(v.Type().Key()))
 		} else {
-			value = v.MapIndex(reflect.ValueOf(needle))
+			key := reflect.ValueOf(needle)
+			mapKeyType := v.Type().Key()
+			if !key.Type().AssignableTo(mapKeyType) && key.Kind() == mapKeyType.Kind() && key.Type().ConvertibleTo(mapKeyType) {
+				key = key.Convert(mapKeyType)
+			}
+			value = v.MapIndex(key)
 		}
 		if value.IsValid() {
 			return true

@@ -15,10 +15,20 @@ import (
 // by their expr names (map[reflect.Type]map[string][]int).
 var structFields sync.Map
 
+// fetchKey renders a fetch key for error messages. String keys are printed
+// as-is; any other value is named by type only, so formatting an error can
+// never walk a shared structure the expression built.
+func fetchKey(i any) any {
+	if s, ok := i.(string); ok {
+		return s
+	}
+	return fmt.Sprintf("%T", i)
+}
+
 func Fetch(from, i any) any {
 	v := reflect.ValueOf(from)
 	if v.Kind() == reflect.Invalid {
-		panic(fmt.Sprintf("cannot fetch %v from %T", i, from))
+		panic(fmt.Sprintf("cannot fetch %v from %T", fetchKey(i), from))
 	}
 
 	// Methods can be defined on any type.
@@ -40,7 +50,7 @@ func Fetch(from, i any) any {
 	switch v.Kind() {
 	case reflect.Array, reflect.Slice, reflect.String:
 		if _, ok := i.(string); ok {
-			panic(fmt.Sprintf("cannot fetch %v from %T", i, from))
+			panic(fmt.Sprintf("cannot fetch %v from %T", fetchKey(i), from))
 		}
 		index := ToInt(i)
 		l := v.Len()
@@ -76,7 +86,7 @@ func Fetch(from, i any) any {
 			}
 		}
 	}
-	panic(fmt.Sprintf("cannot fetch %v from %T", i, from))
+	panic(fmt.Sprintf("cannot fetch %v from %T", fetchKey(i), from))
 }
 
 // StructField looks up a field of struct v by its expr name. It is the single
@@ -617,4 +627,44 @@ func IsNil(v any) bool {
 	default:
 		return false
 	}
+}
+
+// ExpandedSize returns the number of values in the fully expanded form of v,
+// counting shared sub-values once per occurrence, stopping as soon as the
+// count exceeds limit. Equality and membership walk the expanded form, so
+// the VM charges this size against the memory budget before comparing.
+func ExpandedSize(v any, limit uint) uint {
+	var size uint
+	stack := []any{v}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		size++
+		if size > limit {
+			return size
+		}
+		rv := reflect.ValueOf(cur)
+		switch rv.Kind() {
+		case reflect.Slice, reflect.Array:
+			for i := 0; i < rv.Len(); i++ {
+				stack = append(stack, rv.Index(i).Interface())
+			}
+		case reflect.Map:
+			iter := rv.MapRange()
+			for iter.Next() {
+				stack = append(stack, iter.Key().Interface(), iter.Value().Interface())
+			}
+		case reflect.Struct:
+			for i := 0; i < rv.NumField(); i++ {
+				if rv.Type().Field(i).PkgPath == "" {
+					stack = append(stack, rv.Field(i).Interface())
+				}
+			}
+		case reflect.Pointer, reflect.Interface:
+			if !rv.IsNil() {
+				stack = append(stack, rv.Elem().Interface())
+			}
+		}
+	}
+	return size
 }

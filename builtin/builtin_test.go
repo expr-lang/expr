@@ -854,6 +854,54 @@ func TestBuiltin_sort_i64(t *testing.T) {
 	assert.Equal(t, []any{int64(1), int64(1), int64(1)}, out)
 }
 
+type sortID int
+
+type sortIDs []int
+
+type sortRow []any
+
+func TestBuiltin_sort_non_standard_slice(t *testing.T) {
+	tests := []struct {
+		name  string
+		input string
+		env   any
+		want  any
+	}{
+		{"int64", `sort(x)`, map[string]any{"x": []int64{3, 1, 2}}, []any{int64(1), int64(2), int64(3)}},
+		{"uint", `sort(x)`, map[string]any{"x": []uint{3, 1, 2}}, []any{uint(1), uint(2), uint(3)}},
+		{"int32 desc", `sort(x, "desc")`, map[string]any{"x": []int32{1, 3, 2}}, []any{int32(3), int32(2), int32(1)}},
+		{"array", `sort(x)`, map[string]any{"x": [3]int{3, 1, 2}}, []any{1, 2, 3}},
+		{"duration", `sort(x)`, map[string]any{"x": []time.Duration{3, 1, 2}}, []any{time.Duration(1), time.Duration(2), time.Duration(3)}},
+		{"named slice type", `sort(x)`, map[string]any{"x": sortIDs{3, 1, 2}}, []any{1, 2, 3}},
+		{"named element type", `sort(x)`, map[string]any{"x": []sortID{3, 1, 2}}, []any{1, 2, 3}},
+		{"named any slice type", `sort(x)`, map[string]any{"x": sortRow{3, 1, 2}}, []any{1, 2, 3}},
+		{"bool", `sort(x)`, map[string]any{"x": []bool{true, false, true}}, []any(nil)},
+		{"bool desc", `sort(x, "desc")`, map[string]any{"x": []bool{false, true, false}}, []any(nil)},
+		{"struct element type", `sort(x)`, map[string]any{"x": []mock.Foo{{Value: "b"}, {Value: "a"}}}, []any(nil)},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			out, err := expr.Eval(test.input, test.env)
+			require.NoError(t, err)
+			assert.Equal(t, test.want, out)
+		})
+	}
+}
+
+func TestBuiltin_sort_named_slice_type_in_typed_env(t *testing.T) {
+	env := struct {
+		IDs sortIDs
+	}{IDs: sortIDs{3, 1, 2}}
+
+	program, err := expr.Compile(`sort(IDs)`, expr.Env(env))
+	require.NoError(t, err)
+
+	out, err := expr.Run(program, env)
+	require.NoError(t, err)
+	assert.Equal(t, []any{1, 2, 3}, out)
+}
+
 func TestBuiltin_bitOpsFunc(t *testing.T) {
 	tests := []struct {
 		input string

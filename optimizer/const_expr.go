@@ -61,10 +61,15 @@ func (c *constExpr) Visit(node *Node) {
 						return // Const expr optimization not applicable.
 					}
 
-					if param == nil && reflect.TypeOf(param) == nil {
-						// In case of nil value and nil type use this hack,
-						// otherwise reflect.Call will panic on zero value.
-						in[i] = reflect.ValueOf(&param).Elem()
+					if param == nil {
+						// Match OpCall: nil needs the parameter type, or the
+						// element type for each variadic argument.
+						t := fn.Type()
+						if t.IsVariadic() && i >= t.NumIn()-1 {
+							in[i] = reflect.Zero(t.In(t.NumIn() - 1).Elem())
+						} else {
+							in[i] = reflect.Zero(t.In(i))
+						}
 					} else {
 						in[i] = reflect.ValueOf(param)
 					}

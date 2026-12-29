@@ -1844,6 +1844,26 @@ func TestConstExpr_typed_literal_arguments(t *testing.T) {
 	require.Equal(t, []any{int64(10), float32(1.5)}, out)
 }
 
+func TestConstExpr_nil_arguments(t *testing.T) {
+	env := map[string]any{
+		"missing": func(s *string) bool { return s == nil },
+		"empty": func(first fmt.Stringer, rest ...*int) bool {
+			return first == nil && len(rest) == 2 && rest[0] == nil && rest[1] == nil
+		},
+	}
+	for _, input := range []string{"missing(nil)", "empty(nil, nil, nil)"} {
+		t.Run(input, func(t *testing.T) {
+			program, err := expr.Compile(input, expr.Env(env), expr.ConstExpr("missing"), expr.ConstExpr("empty"))
+			require.NoError(t, err)
+			require.False(t, strings.Contains(program.Disassemble(), "OpCall"), "call is folded")
+
+			out, err := expr.Run(program, env)
+			require.NoError(t, err)
+			require.Equal(t, true, out)
+		})
+	}
+}
+
 func TestConstExpr_before_Function(t *testing.T) {
 	defer func() {
 		r := recover()

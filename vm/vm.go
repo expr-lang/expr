@@ -173,6 +173,8 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 		case OpEqual:
 			b := vm.pop()
 			a := vm.pop()
+			vm.memGrow(runtime.ExpandedSize(a, vm.MemoryBudget-vm.memory))
+			vm.memGrow(runtime.ExpandedSize(b, vm.MemoryBudget-vm.memory))
 			vm.push(runtime.Equal(a, b))
 
 		case OpEqualInt:
@@ -237,6 +239,8 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 		case OpIn:
 			b := vm.pop()
 			a := vm.pop()
+			vm.memGrow(runtime.ExpandedSize(a, vm.MemoryBudget-vm.memory))
+			vm.memGrow(runtime.ExpandedSize(b, vm.MemoryBudget-vm.memory))
 			vm.push(runtime.In(a, b))
 
 		case OpLess:

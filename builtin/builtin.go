@@ -785,20 +785,23 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "keys",
-		Func: func(args ...any) (any, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) != 1 {
-				return nil, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
+				return nil, 0, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
 			}
 			v := reflect.ValueOf(args[0])
 			if v.Kind() != reflect.Map {
-				return nil, fmt.Errorf("cannot get keys from %s", v.Kind())
+				return nil, 0, fmt.Errorf("cannot get keys from %s", v.Kind())
+			}
+			if uint(v.Len()) >= limit {
+				return nil, 0, budget.ErrExceeded
 			}
 			keys := v.MapKeys()
 			out := make([]any, len(keys))
 			for i, key := range keys {
 				out[i] = key.Interface()
 			}
-			return out, nil
+			return out, uint(len(out)), nil
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {
 			if len(args) != 1 {
@@ -815,20 +818,23 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "values",
-		Func: func(args ...any) (any, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) != 1 {
-				return nil, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
+				return nil, 0, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
 			}
 			v := reflect.ValueOf(args[0])
 			if v.Kind() != reflect.Map {
-				return nil, fmt.Errorf("cannot get values from %s", v.Kind())
+				return nil, 0, fmt.Errorf("cannot get values from %s", v.Kind())
+			}
+			if uint(v.Len()) >= limit {
+				return nil, 0, budget.ErrExceeded
 			}
 			keys := v.MapKeys()
 			out := make([]any, len(keys))
 			for i, key := range keys {
 				out[i] = v.MapIndex(key).Interface()
 			}
-			return out, nil
+			return out, uint(len(out)), nil
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {
 			if len(args) != 1 {
@@ -845,20 +851,23 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "toPairs",
-		Func: func(args ...any) (any, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) != 1 {
-				return nil, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
+				return nil, 0, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
 			}
 			v := reflect.ValueOf(args[0])
 			if v.Kind() != reflect.Map {
-				return nil, fmt.Errorf("cannot transform %s to pairs", v.Kind())
+				return nil, 0, fmt.Errorf("cannot transform %s to pairs", v.Kind())
+			}
+			if uint(v.Len()) >= limit {
+				return nil, 0, budget.ErrExceeded
 			}
 			keys := v.MapKeys()
 			out := make([][2]any, len(keys))
 			for i, key := range keys {
 				out[i] = [2]any{key.Interface(), v.MapIndex(key).Interface()}
 			}
-			return out, nil
+			return out, uint(len(out)), nil
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {
 			if len(args) != 1 {
@@ -873,31 +882,34 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "fromPairs",
-		Func: func(args ...any) (any, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) != 1 {
-				return nil, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
+				return nil, 0, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
 			}
 			v := reflect.ValueOf(args[0])
 			if v.Kind() != reflect.Slice && v.Kind() != reflect.Array {
-				return nil, fmt.Errorf("cannot transform %s from pairs", v)
+				return nil, 0, fmt.Errorf("cannot transform %s from pairs", v)
+			}
+			if uint(v.Len()) >= limit {
+				return nil, 0, budget.ErrExceeded
 			}
 			out := reflect.MakeMap(mapType)
 			for i := 0; i < v.Len(); i++ {
 				pair := deref.Value(v.Index(i))
 				if pair.Kind() != reflect.Array && pair.Kind() != reflect.Slice {
-					return nil, fmt.Errorf("invalid pair %v", pair)
+					return nil, 0, fmt.Errorf("invalid pair (type %T)", pair.Interface())
 				}
 				if pair.Len() != 2 {
-					return nil, fmt.Errorf("invalid pair length %v", pair)
+					return nil, 0, fmt.Errorf("invalid pair length %d", pair.Len())
 				}
 				key := pair.Index(0)
 				value := pair.Index(1)
 				if k := key.Interface(); k != nil && !reflect.TypeOf(k).Comparable() {
-					return nil, fmt.Errorf("cannot use %T as a key for fromPairs: type is not comparable", k)
+					return nil, 0, fmt.Errorf("cannot use %T as a key for fromPairs: type is not comparable", k)
 				}
 				out.SetMapIndex(key, value)
 			}
-			return out.Interface(), nil
+			return out.Interface(), uint(v.Len()), nil
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {
 			if len(args) != 1 {
@@ -912,27 +924,38 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "merge",
-		Safe: func(_ uint, args ...any) (any, uint, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) < 2 {
 				return nil, 0, fmt.Errorf("invalid number of arguments (expected at least 2, got %d)", len(args))
+			}
+
+			// Charge every input entry, not only the unique keys in the
+			// result: merging the same map many times still allocates and
+			// inserts every entry on each pass. Check the budget before
+			// allocating the result map.
+			var total uint
+			for _, arg := range args {
+				v := reflect.ValueOf(arg)
+				if v.Kind() != reflect.Map {
+					return nil, 0, fmt.Errorf("cannot merge %s", v.Kind())
+				}
+				total += uint(v.Len())
+				if total >= limit {
+					return nil, 0, budget.ErrExceeded
+				}
 			}
 
 			out := reflect.MakeMap(mapType)
 
 			for _, arg := range args {
 				v := reflect.ValueOf(arg)
-
-				if v.Kind() != reflect.Map {
-					return nil, 0, fmt.Errorf("cannot merge %s", v.Kind())
-				}
-
 				iter := v.MapRange()
 				for iter.Next() {
 					out.SetMapIndex(iter.Key(), iter.Value())
 				}
 			}
 
-			return out.Interface(), uint(out.Len()), nil
+			return out.Interface(), total, nil
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {
 			if len(args) < 2 {
@@ -990,17 +1013,20 @@ var Builtins = []*Function{
 
 	{
 		Name: "uniq",
-		Func: func(args ...any) (any, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) != 1 {
-				return nil, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
+				return nil, 0, fmt.Errorf("invalid number of arguments (expected 1, got %d)", len(args))
 			}
 
 			v := reflect.ValueOf(args[0])
 			if v.Kind() != reflect.Array && v.Kind() != reflect.Slice {
-				return nil, fmt.Errorf("cannot uniq %s", v.Kind())
+				return nil, 0, fmt.Errorf("cannot uniq %s", v.Kind())
 			}
 
 			size := v.Len()
+			if uint(size) >= limit {
+				return nil, 0, budget.ErrExceeded
+			}
 			ret := []any{}
 			// Scan small sets linearly and index them once they grow.
 			var index *uniqIndex
@@ -1022,7 +1048,7 @@ var Builtins = []*Function{
 				ret = append(ret, value)
 			}
 
-			return ret, nil
+			return ret, uint(size), nil
 		},
 
 		Validate: func(args []reflect.Type) (reflect.Type, error) {

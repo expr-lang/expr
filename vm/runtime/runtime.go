@@ -79,6 +79,73 @@ func Fetch(from, i any) any {
 	panic(fmt.Sprintf("cannot fetch %v from %T", i, from))
 }
 
+// FetchNil is like Fetch, except an out-of-range index on an array, slice or
+// string returns nil instead of panicking. Negative indexes are adjusted the
+// same way as Fetch.
+func FetchNil(from, i any) any {
+	v := reflect.ValueOf(from)
+	if v.Kind() == reflect.Invalid {
+		panic(fmt.Sprintf("cannot fetch %v from %T", i, from))
+	}
+
+	// Methods can be defined on any type.
+	if v.NumMethod() > 0 {
+		if methodName, ok := i.(string); ok {
+			method := v.MethodByName(methodName)
+			if method.IsValid() {
+				return method.Interface()
+			}
+		}
+	}
+
+	// Structs, maps, and slices can be access through a pointer or through
+	// a value, when they are accessed through a pointer we don't want to
+	// copy them to a value.
+	// De-reference everything if necessary (interface and pointers)
+	v = deref.Value(v)
+
+	switch v.Kind() {
+	case reflect.Array, reflect.Slice, reflect.String:
+		if _, ok := i.(string); ok {
+			panic(fmt.Sprintf("cannot fetch %v from %T", i, from))
+		}
+		index := ToInt(i)
+		l := v.Len()
+		if index < 0 {
+			index = l + index
+		}
+		if index < 0 || index >= l {
+			return nil
+		}
+		value := v.Index(index)
+		if value.IsValid() {
+			return value.Interface()
+		}
+
+	case reflect.Map:
+		var value reflect.Value
+		if i == nil {
+			value = v.MapIndex(reflect.Zero(v.Type().Key()))
+		} else {
+			value = v.MapIndex(reflect.ValueOf(i))
+		}
+		if value.IsValid() {
+			return value.Interface()
+		} else {
+			elem := reflect.TypeOf(from).Elem()
+			return reflect.Zero(elem).Interface()
+		}
+
+	case reflect.Struct:
+		if fieldName, ok := i.(string); ok {
+			if value, ok := StructField(v, fieldName); ok {
+				return value
+			}
+		}
+	}
+	panic(fmt.Sprintf("cannot fetch %v from %T", i, from))
+}
+
 // StructField looks up a field of struct v by its expr name. It is the single
 // place where struct field names are resolved at runtime, shared by field
 // access, the "in" operator, and the builtin get(). It reports false if there

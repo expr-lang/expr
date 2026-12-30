@@ -178,6 +178,9 @@ func (program *Program) DisassembleWriter(w io.Writer) {
 		case OpFetch:
 			code("OpFetch")
 
+		case OpFetchNil:
+			code("OpFetchNil")
+
 		case OpFetchField:
 			constant("OpFetchField")
 

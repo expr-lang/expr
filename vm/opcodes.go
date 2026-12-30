@@ -87,6 +87,7 @@ const (
 	OpAnd
 	OpOr
 	OpCallBuiltinSafe
+	OpFetchNil
 	OpEnd // This opcode must be at the end of this list.
 )
 

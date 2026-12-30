@@ -24,6 +24,9 @@ func (v *predicateCombination) Visit(node *Node) {
 			if combinedOp, ok := combinedOperator(left.Name, op.Operator); ok {
 				if right, ok := op.Right.(*BuiltinNode); ok && right.Name == left.Name {
 					if left.Arguments[0].Type() == right.Arguments[0].Type() && sameNode(left.Arguments[0], right.Arguments[0]) {
+						if Find(left.Arguments[1], orderSensitive) != nil || Find(right.Arguments[1], orderSensitive) != nil {
+							return
+						}
 						predicate := &PredicateNode{
 							Node: &BinaryNode{
 								Operator: combinedOp,
@@ -44,6 +47,23 @@ func (v *predicateCombination) Visit(node *Node) {
 			}
 		}
 	}
+}
+
+// Combining predicates interleaves their evaluations. A call or a failing
+// operation may then run before a later element short-circuits the expression.
+func orderSensitive(node Node) bool {
+	switch n := node.(type) {
+	case *CallNode, *SliceNode:
+		return true
+	case *BuiltinNode:
+		return n.Name != "all" && n.Name != "any" && n.Name != "none"
+	case *BinaryNode:
+		return n.Operator == "%"
+	case *MemberNode:
+		_, field := n.Property.(*StringNode)
+		return !field
+	}
+	return false
 }
 
 func combinedOperator(fn, op string) (string, bool) {

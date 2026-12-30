@@ -10,8 +10,9 @@ import (
 
 func Optimize(node *Node, config *conf.Config) error {
 	Walk(node, &inArray{})
+	shortCircuit := config == nil || config.ShortCircuit
 	for limit := 1000; limit >= 0; limit-- {
-		fold := &fold{}
+		fold := &fold{shortCircuit: shortCircuit}
 		Walk(node, fold)
 		if fold.err != nil {
 			return fold.err

@@ -660,3 +660,33 @@ func TestOptimize_predicate_combination_large_constant(t *testing.T) {
 		})
 	}
 }
+
+func TestOptimize_predicate_combination_short_circuit(t *testing.T) {
+	for _, tt := range []struct {
+		rule string
+		want bool
+	}{
+		{"any(xs, # == 1) || any(xs, 10 % # == 0)", true},
+		{"none(xs, # == 1) && none(xs, 10 % # == 0)", false},
+		{"any(xs, # == 1) || any(xs, int('bad') == #)", true},
+		{"all(xs, # != 1) && all(xs, check(#))", false},
+		{"any(xs, # == 1) || any(xs, xs[# + 2] == 0)", true},
+	} {
+		t.Run(tt.rule, func(t *testing.T) {
+			env := map[string]any{
+				"xs": []int{0, 1},
+				"check": func(int) bool {
+					t.Fatal("right predicate should not run")
+					return false
+				},
+			}
+			for _, optimize := range []bool{false, true} {
+				program, err := expr.Compile(tt.rule, expr.Env(env), expr.Optimize(optimize))
+				require.NoError(t, err)
+				got, err := expr.Run(program, env)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, got)
+			}
+		})
+	}
+}

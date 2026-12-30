@@ -896,6 +896,52 @@ func Test_int_unwraps_underlying_value(t *testing.T) {
 	assert.Equal(t, true, out)
 }
 
+func TestBuiltin_aggregate_mixed_types(t *testing.T) {
+	two := 2
+	env := map[string]any{
+		"i":    3,
+		"i64":  int64(6),
+		"f":    2.5,
+		"p":    &two,
+		"half": func(x float64) float64 { return x / 2 },
+	}
+
+	tests := []struct {
+		input string
+		want  any
+	}{
+		{`max(1, i64) == 6`, true},
+		{`max(1, i64) != 6`, false},
+		{`min(9, i64) == 6`, true},
+		{`max(1, i64) in [6, 7]`, true},
+		{`max(1, f) in [1, 2]`, false},
+		{`max(1, f) in 1..9`, false},
+		{`half(max(1, f))`, 1.25},
+		{`max(1, p) == 2`, true},
+		{`max(p, i) + 1`, 4},
+		{`max(1, i) == 3`, true},
+		{`mean(1, 3) == 2`, true},
+		{`mean(1, 2) in 1..2`, false},
+		{`half(mean(1, 4))`, 1.25},
+		{`half(mean(f, 1.5))`, 1.0},
+		{`median(1, i64, i) == 3`, true},
+		{`[1, 2, 3][mean(1, 3)]`, 3},
+	}
+
+	for _, test := range tests {
+		t.Run(test.input, func(t *testing.T) {
+			for _, optimize := range []bool{true, false} {
+				program, err := expr.Compile(test.input, expr.Env(env), expr.Optimize(optimize))
+				require.NoError(t, err)
+
+				out, err := expr.Run(program, env)
+				require.NoError(t, err)
+				assert.Equal(t, test.want, out)
+			}
+		})
+	}
+}
+
 func TestBuiltin_with_deref(t *testing.T) {
 	x := 42
 	arr := []int{1, 2, 3}

@@ -12,6 +12,7 @@ func validateAggregateFunc(name string, args []reflect.Type) (reflect.Type, erro
 	case 0:
 		return anyType, fmt.Errorf("not enough arguments to call %s", name)
 	default:
+		result := deref.Type(args[0])
 		for _, arg := range args {
 			switch kind(deref.Type(arg)) {
 			case reflect.Interface, reflect.Array, reflect.Slice:
@@ -20,8 +21,16 @@ func validateAggregateFunc(name string, args []reflect.Type) (reflect.Type, erro
 			default:
 				return anyType, fmt.Errorf("invalid argument for %s (type %s)", name, arg)
 			}
+			if deref.Type(arg) != result {
+				// The result can have the type of any argument.
+				result = anyType
+			}
 		}
-		return args[0], nil
+		if (name == "mean" || name == "median") && result != floatType {
+			// These always return float64.
+			return anyType, nil
+		}
+		return result, nil
 	}
 }
 

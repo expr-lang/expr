@@ -178,12 +178,24 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 		case OpEqualInt:
 			b := vm.pop()
 			a := vm.pop()
-			vm.push(a.(int) == b.(int))
+			if a == nil || b == nil {
+				// Values typed as int can still be nil at run time,
+				// for example after optional chaining.
+				vm.push(runtime.Equal(a, b))
+			} else {
+				vm.push(a.(int) == b.(int))
+			}
 
 		case OpEqualString:
 			b := vm.pop()
 			a := vm.pop()
-			vm.push(a.(string) == b.(string))
+			if a == nil || b == nil {
+				// Values typed as string can still be nil at run time,
+				// for example after optional chaining.
+				vm.push(runtime.Equal(a, b))
+			} else {
+				vm.push(a.(string) == b.(string))
+			}
 
 		case OpJump:
 			if arg < 0 {

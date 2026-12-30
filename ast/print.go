@@ -3,7 +3,9 @@ package ast
 import (
 	"encoding/json"
 	"fmt"
+	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/expr-lang/expr/parser/operator"
 	"github.com/expr-lang/expr/parser/utils"
@@ -86,7 +88,26 @@ func (n *StringNode) String() string {
 }
 
 func (n *BytesNode) String() string {
-	return fmt.Sprintf("b%q", n.Value)
+	// Bytes literals accept \x escapes but not the \u or \U escapes that
+	// strconv.Quote uses for non-printable Unicode characters.
+	s := string(n.Value)
+	var b strings.Builder
+	b.WriteString(`b"`)
+	start := 0
+	for i, r := range s {
+		// Go 1.18 also quotes DEL as \u007f.
+		if r < '\x7f' || strconv.IsPrint(r) {
+			continue
+		}
+		quoted := strconv.Quote(s[start:i])
+		b.WriteString(quoted[1 : len(quoted)-1])
+		start = i + utf8.RuneLen(r)
+		for _, c := range n.Value[i:start] {
+			fmt.Fprintf(&b, `\x%02x`, c)
+		}
+	}
+	b.WriteString(strconv.Quote(s[start:])[1:])
+	return b.String()
 }
 
 func (n *ConstantNode) String() string {

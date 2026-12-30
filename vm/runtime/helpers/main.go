@@ -175,6 +175,9 @@ func Equal(a, b interface{}) bool {
 	if IsNil(a) && IsNil(b) {
 		return true
 	}
+	if equal, ok := equalElements(a, b); ok {
+		return equal
+	}
 	return reflect.DeepEqual(a, b)
 }
 

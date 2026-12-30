@@ -3238,3 +3238,31 @@ func TestBytesLiteral_errors(t *testing.T) {
 		})
 	}
 }
+
+func TestEval_equalTypedSliceAndArrayLiteral(t *testing.T) {
+	env := map[string]any{
+		"flags":  []bool{true, false},
+		"matrix": [][]int{{1}, {2, 3}},
+		"times":  []time.Time{time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)},
+	}
+
+	tests := []struct {
+		code string
+		want bool
+	}{
+		{`flags == [true, false]`, true},
+		{`flags != [true, false]`, false},
+		{`flags == [true, true]`, false},
+		{`matrix == [[1], [2, 3]]`, true},
+		{`matrix == [[1], [2, 4]]`, false},
+		{`[[1], [2, 3]] == matrix`, true},
+		{`times == [date("2024-01-01T01:00:00+01:00")]`, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			got, err := expr.Eval(tt.code, env)
+			require.NoError(t, err)
+			require.Equal(t, tt.want, got)
+		})
+	}
+}

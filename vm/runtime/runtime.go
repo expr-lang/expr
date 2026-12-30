@@ -606,6 +606,32 @@ func ToBool(a any) bool {
 	}
 }
 
+// equalElements compares slices and arrays element by element with Equal, so
+// that element types without a generated case (bool, time.Time, nested
+// slices) compare the same way as the ones that have one. ok is false when a
+// or b is not a slice or array, and the caller falls back to reflect.DeepEqual.
+func equalElements(a, b any) (equal, ok bool) {
+	x, y := reflect.ValueOf(a), reflect.ValueOf(b)
+	if !x.IsValid() || !y.IsValid() {
+		return false, false
+	}
+	if k := x.Kind(); k != reflect.Slice && k != reflect.Array {
+		return false, false
+	}
+	if k := y.Kind(); k != reflect.Slice && k != reflect.Array {
+		return false, false
+	}
+	if x.Len() != y.Len() {
+		return false, true
+	}
+	for i := 0; i < x.Len(); i++ {
+		if !Equal(x.Index(i).Interface(), y.Index(i).Interface()) {
+			return false, true
+		}
+	}
+	return true, true
+}
+
 func IsNil(v any) bool {
 	if v == nil {
 		return true

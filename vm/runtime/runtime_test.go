@@ -3,6 +3,7 @@ package runtime
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/expr-lang/expr/internal/testify/require"
 )
@@ -190,4 +191,33 @@ func TestStructField_nilEmbeddedPointer(t *testing.T) {
 	}()
 	_, ok := StructField(reflect.ValueOf(nilEmbeddedOuter{}), "Deep")
 	require.False(t, ok)
+}
+
+func TestEqual_slicesWithoutGeneratedCase(t *testing.T) {
+	t1 := time.Date(2024, 1, 1, 1, 0, 0, 0, time.FixedZone("x", 3600))
+	t2 := time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name string
+		a, b any
+		want bool
+	}{
+		{"bool slice equal", []bool{true, false}, []any{true, false}, true},
+		{"bool slice reversed operands", []any{true, false}, []bool{true, false}, true},
+		{"bool slice different", []bool{true}, []any{false}, false},
+		{"bool slices", []bool{true}, []bool{true}, true},
+		{"bool slice length", []bool{true}, []any{true, true}, false},
+		{"nested typed slice", [][]int{{1}, {2, 3}}, []any{[]any{1}, []any{2, 3}}, true},
+		{"nested typed slice mixed numbers", [][]int{{1}}, []any{[]any{1.0}}, true},
+		{"nested typed slice different", [][]int{{1}}, []any{[]any{2}}, false},
+		{"time slice same instant", []time.Time{t1}, []any{t2}, true},
+		{"time slice different", []time.Time{t1}, []any{t2.Add(time.Second)}, false},
+		{"array of bool", [1]bool{true}, []any{true}, true},
+		{"slice and non-slice", []bool{true}, true, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			require.Equal(t, tt.want, Equal(tt.a, tt.b))
+		})
+	}
 }

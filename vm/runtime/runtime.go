@@ -606,11 +606,22 @@ func ToBool(a any) bool {
 	}
 }
 
+// sliceVisit identifies a pair of slices currently being compared, so a cycle
+// such as a [][]any that contains itself does not recurse forever.
+type sliceVisit struct {
+	x, y   uintptr
+	nx, ny int
+}
+
 // equalElements compares slices and arrays element by element with Equal, so
 // that element types without a generated case (bool, time.Time, nested
 // slices) compare the same way as the ones that have one. ok is false when a
 // or b is not a slice or array, and the caller falls back to reflect.DeepEqual.
 func equalElements(a, b any) (equal, ok bool) {
+	return equalElementsVisit(a, b, nil)
+}
+
+func equalElementsVisit(a, b any, visited map[sliceVisit]struct{}) (equal, ok bool) {
 	x, y := reflect.ValueOf(a), reflect.ValueOf(b)
 	if !x.IsValid() || !y.IsValid() {
 		return false, false
@@ -621,11 +632,28 @@ func equalElements(a, b any) (equal, ok bool) {
 	if k := y.Kind(); k != reflect.Slice && k != reflect.Array {
 		return false, false
 	}
+	if x.Kind() == reflect.Slice && y.Kind() == reflect.Slice && !x.IsNil() && !y.IsNil() {
+		key := sliceVisit{x: x.Pointer(), y: y.Pointer(), nx: x.Len(), ny: y.Len()}
+		if _, seen := visited[key]; seen {
+			return x.Len() == y.Len(), true
+		}
+		if visited == nil {
+			visited = make(map[sliceVisit]struct{})
+		}
+		visited[key] = struct{}{}
+	}
 	if x.Len() != y.Len() {
 		return false, true
 	}
 	for i := 0; i < x.Len(); i++ {
-		if !Equal(x.Index(i).Interface(), y.Index(i).Interface()) {
+		ai, bi := x.Index(i).Interface(), y.Index(i).Interface()
+		if eq, nested := equalElementsVisit(ai, bi, visited); nested {
+			if !eq {
+				return false, true
+			}
+			continue
+		}
+		if !Equal(ai, bi) {
 			return false, true
 		}
 	}

@@ -221,3 +221,15 @@ func TestEqual_slicesWithoutGeneratedCase(t *testing.T) {
 		})
 	}
 }
+
+func TestEqual_cyclicNestedSlice(t *testing.T) {
+	cycle := func() [][]any {
+		inner := make([]any, 1)
+		outer := [][]any{inner}
+		inner[0] = outer
+		return outer
+	}
+	a, b := cycle(), cycle()
+	require.True(t, Equal(a, a))
+	require.True(t, Equal(a, b))
+}

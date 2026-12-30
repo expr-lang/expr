@@ -3180,6 +3180,44 @@ func TestDisableShortCircuit(t *testing.T) {
 	got, _ = expr.Run(program, env)
 	assert.Equal(t, 3, count)
 	assert.True(t, got.(bool))
+
+	t.Run("constant boolean operand", func(t *testing.T) {
+		tests := []struct {
+			code string
+			want bool
+		}{
+			{"false && f()", false},
+			{"f() && false", false},
+			{"false and f()", false},
+			{"f() and false", false},
+			{"true || f()", true},
+			{"f() || true", true},
+			{"true or f()", true},
+			{"f() or true", true},
+			{"true && f()", true},
+			{"f() && true", true},
+			{"false || f()", true},
+			{"f() || false", true},
+		}
+		for _, tt := range tests {
+			t.Run(tt.code, func(t *testing.T) {
+				calls := 0
+				env := map[string]any{
+					"f": func() bool {
+						calls++
+						return true
+					},
+				}
+				program, err := expr.Compile(tt.code, expr.Env(env), expr.DisableShortCircuit())
+				require.NoError(t, err)
+
+				got, err := expr.Run(program, env)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, got)
+				assert.Equal(t, 1, calls)
+			})
+		}
+	})
 }
 
 func TestBytesLiteral(t *testing.T) {

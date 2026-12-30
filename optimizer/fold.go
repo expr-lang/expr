@@ -8,8 +8,9 @@ import (
 )
 
 type fold struct {
-	applied bool
-	err     *file.Error
+	applied      bool
+	shortCircuit bool
+	err          *file.Error
 }
 
 func (fold *fold) Visit(node *Node) {
@@ -216,22 +217,26 @@ func (fold *fold) Visit(node *Node) {
 			a := toBool(n.Left)
 			b := toBool(n.Right)
 
-			if a != nil && a.Value { // true and x
+			if a != nil && b != nil { // true and false, etc.
+				patch(&BoolNode{Value: a.Value && b.Value})
+			} else if a != nil && a.Value { // true and x
 				patchCopy(n.Right)
 			} else if b != nil && b.Value { // x and true
 				patchCopy(n.Left)
-			} else if (a != nil && !a.Value) || (b != nil && !b.Value) { // "x and false" or "false and x"
+			} else if fold.shortCircuit && ((a != nil && !a.Value) || (b != nil && !b.Value)) { // "x and false" or "false and x"
 				patch(&BoolNode{Value: false})
 			}
 		case "or", "||":
 			a := toBool(n.Left)
 			b := toBool(n.Right)
 
-			if a != nil && !a.Value { // false or x
+			if a != nil && b != nil { // true or false, etc.
+				patch(&BoolNode{Value: a.Value || b.Value})
+			} else if a != nil && !a.Value { // false or x
 				patchCopy(n.Right)
 			} else if b != nil && !b.Value { // x or false
 				patchCopy(n.Left)
-			} else if (a != nil && a.Value) || (b != nil && b.Value) { // "x or true" or "true or x"
+			} else if fold.shortCircuit && ((a != nil && a.Value) || (b != nil && b.Value)) { // "x or true" or "true or x"
 				patch(&BoolNode{Value: true})
 			}
 		case "==":

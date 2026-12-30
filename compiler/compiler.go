@@ -32,7 +32,7 @@ func Compile(tree *parser.Tree, config *conf.Config) (program *Program, err erro
 	c := &compiler{
 		config:         config,
 		locations:      make([]file.Location, 0),
-		constantsIndex: make(map[any]int),
+		constantsIndex: make(map[constantKey]int),
 		functionsIndex: make(map[string]int),
 		debugInfo:      make(map[string]string),
 	}
@@ -93,7 +93,7 @@ type compiler struct {
 	variables      int
 	scopes         []scope
 	constants      []any
-	constantsIndex map[any]int
+	constantsIndex map[constantKey]int
 	functions      []Function
 	functionsIndex map[string]int
 	debugInfo      map[string]string
@@ -142,30 +142,45 @@ func (c *compiler) emitPush(value any) int {
 	return c.emit(OpPush, c.addConstant(value))
 }
 
+type constantKey struct {
+	typ reflect.Type
+	val any
+}
+
 func (c *compiler) addConstant(constant any) int {
+	typ := reflect.TypeOf(constant)
 	indexable := true
-	hash := constant
-	switch reflect.TypeOf(constant).Kind() {
-	case reflect.Slice, reflect.Map, reflect.Struct, reflect.Func:
+	key := constantKey{typ: typ, val: constant}
+	if typ == nil {
 		indexable = false
+	} else {
+		switch typ.Kind() {
+		case reflect.Slice, reflect.Map, reflect.Struct, reflect.Func:
+			indexable = false
+		case reflect.Float64:
+			// +0 and -0 compare equal as Go map keys; key by exact bits so their signs are kept.
+			key.val = math.Float64bits(constant.(float64))
+		case reflect.Float32:
+			key.val = math.Float32bits(constant.(float32))
+		}
 	}
 	if field, ok := constant.(*runtime.Field); ok {
 		indexable = true
-		hash = fmt.Sprintf("%v", field)
+		key = constantKey{typ: reflect.TypeOf(field), val: fmt.Sprintf("%v", field)}
 	}
 	if method, ok := constant.(*runtime.Method); ok {
 		indexable = true
-		hash = fmt.Sprintf("%v", method)
+		key = constantKey{typ: reflect.TypeOf(method), val: fmt.Sprintf("%v", method)}
 	}
 	if indexable {
-		if p, ok := c.constantsIndex[hash]; ok {
+		if p, ok := c.constantsIndex[key]; ok {
 			return p
 		}
 	}
 	c.constants = append(c.constants, constant)
 	p := len(c.constants) - 1
 	if indexable {
-		c.constantsIndex[hash] = p
+		c.constantsIndex[key] = p
 	}
 	return p
 }

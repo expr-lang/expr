@@ -448,11 +448,13 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "max",
-		Func: func(args ...any) (any, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) == 0 {
-				return nil, fmt.Errorf("invalid number of arguments for max (expected at least 1, got 0)")
+				return nil, 0, fmt.Errorf("invalid number of arguments for max (expected at least 1, got 0)")
 			}
-			return minMax("max", runtime.Less, 0, args...)
+			sz := &sizer{limit: limit}
+			out, err := minMax("max", runtime.Less, 0, sz, args...)
+			return out, sz.count, err
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {
 			return validateAggregateFunc("max", args)
@@ -460,11 +462,13 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "min",
-		Func: func(args ...any) (any, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) == 0 {
-				return nil, fmt.Errorf("invalid number of arguments for min (expected at least 1, got 0)")
+				return nil, 0, fmt.Errorf("invalid number of arguments for min (expected at least 1, got 0)")
 			}
-			return minMax("min", runtime.More, 0, args...)
+			sz := &sizer{limit: limit}
+			out, err := minMax("min", runtime.More, 0, sz, args...)
+			return out, sz.count, err
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {
 			return validateAggregateFunc("min", args)
@@ -472,18 +476,19 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "mean",
-		Func: func(args ...any) (any, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) == 0 {
-				return nil, fmt.Errorf("invalid number of arguments for mean (expected at least 1, got 0)")
+				return nil, 0, fmt.Errorf("invalid number of arguments for mean (expected at least 1, got 0)")
 			}
-			count, sum, err := mean(0, args...)
+			sz := &sizer{limit: limit}
+			count, sum, err := mean(0, sz, args...)
 			if err != nil {
-				return nil, err
+				return nil, 0, err
 			}
 			if count == 0 {
-				return 0.0, nil
+				return 0.0, sz.count, nil
 			}
-			return sum / float64(count), nil
+			return sum / float64(count), sz.count, nil
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {
 			return validateAggregateFunc("mean", args)
@@ -491,22 +496,23 @@ var Builtins = []*Function{
 	},
 	{
 		Name: "median",
-		Func: func(args ...any) (any, error) {
+		Safe: func(limit uint, args ...any) (any, uint, error) {
 			if len(args) == 0 {
-				return nil, fmt.Errorf("invalid number of arguments for median (expected at least 1, got 0)")
+				return nil, 0, fmt.Errorf("invalid number of arguments for median (expected at least 1, got 0)")
 			}
-			values, err := median(0, args...)
-			if err != nil {
-				return nil, err
+			sz := &sizer{limit: limit}
+			var values []float64
+			if err := median(0, sz, &values, args...); err != nil {
+				return nil, 0, err
 			}
 			if n := len(values); n > 0 {
 				sort.Float64s(values)
 				if n%2 == 1 {
-					return values[n/2], nil
+					return values[n/2], sz.count, nil
 				}
-				return (values[n/2-1] + values[n/2]) / 2, nil
+				return (values[n/2-1] + values[n/2]) / 2, sz.count, nil
 			}
-			return 0.0, nil
+			return 0.0, sz.count, nil
 		},
 		Validate: func(args []reflect.Type) (reflect.Type, error) {
 			return validateAggregateFunc("median", args)

@@ -198,9 +198,6 @@ func (c *compiler) emitFunction(fn *builtin.Function, argsLen int) {
 		c.emit(OpCall0, c.addFunction(fn.Name, fn.Func))
 	case 1:
 		c.emit(OpCall1, c.addFunction(fn.Name, fn.Func))
-		c.emit(OpEnd)
-		c.emit(OpArray)
-		return
 	case 2:
 		c.emit(OpCall2, c.addFunction(fn.Name, fn.Func))
 	case 3:

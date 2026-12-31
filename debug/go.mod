@@ -1,6 +1,6 @@
 module github.com/expr-lang/expr/debug
 
-go 1.18
+go 1.25.0
 
 require (
 	github.com/expr-lang/expr v0.0.0
@@ -15,7 +15,7 @@ require (
 	github.com/rivo/uniseg v0.4.4 // indirect
 	golang.org/x/sys v0.11.0 // indirect
 	golang.org/x/term v0.11.0 // indirect
-	golang.org/x/text v0.12.0 // indirect
+	golang.org/x/text v0.39.0 // indirect
 )
 
 replace github.com/expr-lang/expr => ../

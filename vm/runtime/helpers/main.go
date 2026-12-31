@@ -81,6 +81,11 @@ func cases(op string, xs ...[]string) string {
 			echo(`case %v:`, b)
 			if op == "/" {
 				echo(`return float64(x) / float64(y)`)
+			} else if op == "*" && (isDuration(a) || isDuration(b)) && (isFloat(a) || isFloat(b)) {
+				// Scaling a duration by a float must stay a duration, as
+				// the checker types it; converting the float factor to a
+				// duration first would truncate it.
+				echo(`return time.Duration(float64(x) * float64(y))`)
 			} else {
 				echo(`return %v(x) %v %v(y)`, t, op, t)
 			}

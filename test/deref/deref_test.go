@@ -337,3 +337,43 @@ func TestDeref_keep_pointer_if_arg_in_interface(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 43, out)
 }
+
+func TestDeref_slice(t *testing.T) {
+	values := []int{1, 2, 3}
+	fixed := [3]int{4, 5, 6}
+	text := "hello"
+	var missing *[]int
+	env := map[string]any{
+		"valuesPtr": &values,
+		"fixed":     fixed,
+		"fixedPtr":  &fixed,
+		"text":      &text,
+		"missing":   missing,
+		"indirect":  &missing,
+		"head":      func(s []int) int { return s[0] },
+	}
+
+	for _, tt := range []struct {
+		input string
+		want  any
+	}{
+		{"valuesPtr[1:]", []int{2, 3}},
+		{"head(fixedPtr[1:3])", 5},
+		{"head(fixed[1:])", 5},
+		{"text[:2]", "he"},
+		{"missing?.[1:] ?? []", []any{}},
+		{"indirect?.[1:] ?? []", []any{}},
+	} {
+		t.Run(tt.input, func(t *testing.T) {
+			program, err := expr.Compile(tt.input, expr.Env(env))
+			require.NoError(t, err)
+			out, err := expr.Run(program, env)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, out)
+		})
+	}
+
+	out, err := expr.Eval("valuesPtr[1:]", env)
+	require.NoError(t, err)
+	assert.Equal(t, []int{2, 3}, out)
+}

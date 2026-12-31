@@ -660,13 +660,16 @@ func (v *Checker) memberNode(node *ast.MemberNode) Nature {
 
 func (v *Checker) sliceNode(node *ast.SliceNode) Nature {
 	nt := v.visit(node.Node)
+	nt = nt.Deref(&v.config.NtCache)
 
 	if nt.IsUnknown(&v.config.NtCache) {
 		return Nature{}
 	}
 
 	switch nt.Kind {
-	case reflect.String, reflect.Array, reflect.Slice:
+	case reflect.Array:
+		nt = v.config.NtCache.FromType(reflect.SliceOf(nt.Type.Elem()))
+	case reflect.String, reflect.Slice:
 		// ok
 	default:
 		// Optional chaining only guards against a nil value, so it must not

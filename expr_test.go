@@ -1225,7 +1225,15 @@ func TestExpr(t *testing.T) {
 		},
 		{
 			`duration("1s") * .5`,
-			5e8,
+			500 * time.Millisecond,
+		},
+		{
+			`.5 * duration("1s")`,
+			500 * time.Millisecond,
+		},
+		{
+			`duration("1h") * 1.5 > duration("1h")`,
+			true,
 		},
 		{
 			`1 /* one */ + 2 // two`,

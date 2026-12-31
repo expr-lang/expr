@@ -3087,7 +3087,7 @@ func Multiply(a, b interface{}) interface{} {
 		case float64:
 			return float64(x) * float64(y)
 		case time.Duration:
-			return float64(x) * float64(y)
+			return time.Duration(float64(x) * float64(y))
 		}
 	case float64:
 		switch y := b.(type) {
@@ -3116,7 +3116,7 @@ func Multiply(a, b interface{}) interface{} {
 		case float64:
 			return float64(x) * float64(y)
 		case time.Duration:
-			return float64(x) * float64(y)
+			return time.Duration(float64(x) * float64(y))
 		}
 	case time.Duration:
 		switch y := b.(type) {
@@ -3141,9 +3141,9 @@ func Multiply(a, b interface{}) interface{} {
 		case int64:
 			return time.Duration(x) * time.Duration(y)
 		case float32:
-			return float64(x) * float64(y)
+			return time.Duration(float64(x) * float64(y))
 		case float64:
-			return float64(x) * float64(y)
+			return time.Duration(float64(x) * float64(y))
 		case time.Duration:
 			return time.Duration(x) * time.Duration(y)
 		}

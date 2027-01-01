@@ -79,7 +79,7 @@ const (
 	OpThrow
 	OpCreate
 	OpGroupBy
-	OpSortBy
+	OpSortBy // Pops the key, or the item if arg-1 indexes a field constant.
 	OpSort
 	OpProfileStart
 	OpProfileEnd

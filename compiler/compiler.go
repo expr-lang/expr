@@ -1123,7 +1123,15 @@ func (c *compiler) BuiltinNode(node *ast.BuiltinNode) {
 		c.emit(OpCreate, 2)
 		c.emit(OpSetAcc)
 		c.emitLoop(func() {
+			start := len(c.bytecode)
 			c.compile(node.Arguments[1])
+			// Fuse a direct field lookup with OpSortBy. This lets the VM
+			// box the item once and keeps the field's error location.
+			if len(c.bytecode) == start+2 && c.bytecode[start] == OpPointer && c.bytecode[start+1] == OpFetchField {
+				c.bytecode[start+1] = OpSortBy
+				c.arguments[start+1]++
+				return
+			}
 			c.emit(OpSortBy)
 		})
 		c.emit(OpSort)

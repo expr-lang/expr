@@ -373,7 +373,12 @@ func (program *Program) DisassembleWriter(w io.Writer) {
 			code("OpGroupBy")
 
 		case OpSortBy:
-			code("OpSortBy")
+			if arg > 0 {
+				arg--
+				constant("OpSortBy")
+			} else {
+				code("OpSortBy")
+			}
 
 		case OpSort:
 			code("OpSort")

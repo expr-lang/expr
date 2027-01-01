@@ -886,10 +886,13 @@ sort([3, 1, 4], "desc") == [4, 3, 1]
 
 Sorts an array by the result of the [predicate](#predicate). Optional `order` argument can be used to specify the order
 of sorting: `asc` or `desc`.
+Items with equal keys keep their input order in either direction. To sort by multiple keys,
+sort by the least significant key first.
 
 ```expr
 sortBy(users, .Age)
 sortBy(users, .Age, "desc")
+sortBy(sortBy(users, .Name), .Age, "desc")
 ```
 
 ## Map Functions

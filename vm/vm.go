@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"reflect"
 	"regexp"
-	"sort"
 	"strings"
 	"time"
 
@@ -604,11 +603,7 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 				default:
 					panic("unknown order, use asc or desc")
 				}
-				vm.push(&runtime.SortBy{
-					Desc:   desc,
-					Array:  make([]any, 0, scope.Len),
-					Values: make([]any, 0, scope.Len),
-				})
+				vm.push(newSortBy(scope.Len, desc))
 			default:
 				panic(fmt.Sprintf("unknown OpCreate argument %v", arg))
 			}
@@ -624,16 +619,20 @@ func (vm *VM) Run(program *Program, env any) (_ any, err error) {
 		case OpSortBy:
 			scope := vm.currScope
 			value := vm.pop()
-			sortable := scope.Acc.(*runtime.SortBy)
-			sortable.Array = append(sortable.Array, scope.Item())
-			sortable.Values = append(sortable.Values, value)
+			sortable := scope.Acc.(*sortBy)
+			if arg > 0 {
+				field := program.Constants[arg-1].(*runtime.Field)
+				sortable.add(value, runtime.FetchField(value, field))
+			} else {
+				sortable.add(scope.Item(), value)
+			}
 
 		case OpSort:
 			scope := vm.currScope
-			sortable := scope.Acc.(*runtime.SortBy)
-			sort.Sort(sortable)
+			sortable := scope.Acc.(*sortBy)
+			items := sortable.sort()
 			vm.memGrow(uint(scope.Len))
-			vm.push(sortable.Array)
+			vm.push(items)
 
 		case OpProfileStart:
 			span := program.Constants[arg].(*Span)

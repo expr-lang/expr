@@ -2318,6 +2318,142 @@ func TestFastCall_OpCallFastErr(t *testing.T) {
 	assert.Equal(t, 8, out)
 }
 
+type (
+	variadicNamedFunc func(...any) any
+	variadicCustomAny interface{}
+	variadicStringer  string
+	variadicMethodEnv struct{}
+)
+
+func (s variadicStringer) String() string { return string(s) }
+
+func (variadicMethodEnv) JoinStringers(xs ...fmt.Stringer) fmt.Stringer {
+	parts := make([]string, len(xs))
+	for i, x := range xs {
+		parts[i] = x.String()
+	}
+	return variadicStringer(strings.Join(parts, "-"))
+}
+
+func (variadicMethodEnv) FirstStringer(xs ...any) fmt.Stringer {
+	return variadicStringer(fmt.Sprint(xs[0]))
+}
+
+func (variadicMethodEnv) CustomAny(xs ...variadicCustomAny) variadicCustomAny {
+	return len(xs)
+}
+
+func TestFastCall_incompatible_variadic_interface_funcs(t *testing.T) {
+	t.Run("map env", func(t *testing.T) {
+		env := map[string]any{
+			"s1": variadicStringer("a"),
+			"s2": variadicStringer("b"),
+			"named": variadicNamedFunc(func(xs ...any) any {
+				return len(xs)
+			}),
+			"stringerIn": func(xs ...fmt.Stringer) any {
+				return xs[0].String() + xs[1].String()
+			},
+			"stringerOut": func(xs ...any) fmt.Stringer {
+				return variadicStringer(fmt.Sprint(xs...))
+			},
+			"errOut": func(xs ...any) error {
+				return fmt.Errorf("err:%d", len(xs))
+			},
+			"customIn": func(xs ...variadicCustomAny) any {
+				return len(xs)
+			},
+			"customOut": func(xs ...any) variadicCustomAny {
+				return xs[0]
+			},
+		}
+
+		tests := []struct {
+			code string
+			want any
+		}{
+			{`named(1, 2, 3)`, 3},
+			{`stringerIn(s1, s2)`, "ab"},
+			{`stringerOut("x", 1).String()`, "x1"},
+			{`errOut(1, 2).Error()`, "err:2"},
+			{`customIn(1, 2)`, 2},
+			{`customOut("ok")`, "ok"},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.code, func(t *testing.T) {
+				program, err := expr.Compile(tt.code, expr.Env(env))
+				require.NoError(t, err)
+
+				out, err := expr.Run(program, env)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, out)
+			})
+		}
+	})
+
+	t.Run("struct methods", func(t *testing.T) {
+		type env struct {
+			variadicMethodEnv
+			S1 variadicStringer
+			S2 variadicStringer
+		}
+		e := env{S1: "foo", S2: "bar"}
+
+		tests := []struct {
+			code string
+			want any
+		}{
+			{`JoinStringers(S1, S2).String()`, "foo-bar"},
+			{`FirstStringer("hello").String()`, "hello"},
+			{`CustomAny(1, 2, 3)`, 3},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.code, func(t *testing.T) {
+				program, err := expr.Compile(tt.code, expr.Env(e))
+				require.NoError(t, err)
+
+				out, err := expr.Run(program, e)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, out)
+			})
+		}
+	})
+
+	t.Run("interface methods", func(t *testing.T) {
+		type methodIface interface {
+			JoinStringers(...fmt.Stringer) fmt.Stringer
+			FirstStringer(...any) fmt.Stringer
+		}
+		type env struct {
+			Iface methodIface
+			S1    variadicStringer
+			S2    variadicStringer
+		}
+		e := env{Iface: variadicMethodEnv{}, S1: "foo", S2: "bar"}
+
+		tests := []struct {
+			code string
+			want any
+		}{
+			{`Iface.JoinStringers(S1, S2).String()`, "foo-bar"},
+			{`Iface.FirstStringer("hello").String()`, "hello"},
+		}
+
+		for _, tt := range tests {
+			t.Run(tt.code, func(t *testing.T) {
+				program, err := expr.Compile(tt.code, expr.Env(e))
+				require.NoError(t, err)
+
+				out, err := expr.Run(program, e)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want, out)
+			})
+		}
+	})
+}
+
 func TestRun_custom_func_returns_an_error_as_second_arg(t *testing.T) {
 	env := map[string]any{
 		"semver": func(value string, cmp string) (bool, error) { return true, nil },

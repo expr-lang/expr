@@ -101,25 +101,22 @@ funcTypes:
 	return 0, false
 }
 
+var (
+	fastFuncType = reflect.TypeOf((func(...any) any)(nil))
+	anySliceType = reflect.TypeOf(([]any)(nil))
+)
+
 func IsFastFunc(fn reflect.Type, method bool) bool {
-	if fn == nil {
+	if fn == nil || fn.Kind() != reflect.Func {
 		return false
 	}
-	if fn.Kind() != reflect.Func {
-		return false
+	if !method {
+		return fn == fastFuncType
 	}
-	numIn := 1
-	if method {
-		numIn = 2
-	}
-	if fn.IsVariadic() &&
-		fn.NumIn() == numIn &&
+	return fn.PkgPath() == "" &&
+		fn.IsVariadic() &&
+		fn.NumIn() == 2 &&
 		fn.NumOut() == 1 &&
-		fn.Out(0).Kind() == reflect.Interface {
-		rest := fn.In(fn.NumIn() - 1) // function has only one param for functions and two for methods
-		if rest != nil && rest.Kind() == reflect.Slice && rest.Elem().Kind() == reflect.Interface {
-			return true
-		}
-	}
-	return false
+		fn.In(1) == anySliceType &&
+		fn.Out(0) == anyType
 }
